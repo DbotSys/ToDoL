@@ -6,6 +6,7 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -41,8 +43,12 @@ import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.HourglassEmpty
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Label
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
@@ -63,6 +69,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -72,6 +79,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +90,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.todol.app.HEADER_FMT
 import com.todol.app.TodoViewModel
+import com.todol.app.data.Subtask
 import com.todol.app.data.Task
 import com.todol.app.dueOn
 import com.todol.app.formatDue
@@ -101,7 +110,8 @@ private val CATEGORY_SUGGESTIONS = listOf("לימודים", "פרויקטים", 
 
 fun filterTasks(tasks: List<Task>, filter: Filter): List<Task> {
     val tomorrow = startOfDay(LocalDate.now().plusDays(1))
-    val byTime = compareBy<Task> { it.dueAt ?: Long.MAX_VALUE }.thenByDescending { it.priority }
+    // Pinned tasks first, then by due time and priority
+    val byTime = compareByDescending<Task> { it.pinned }.thenBy { it.dueAt ?: Long.MAX_VALUE }.thenByDescending { it.priority }
     return when (filter) {
         Filter.TODAY -> tasks.filter { !it.done && it.dueAt != null && it.dueAt < tomorrow }.sortedWith(byTime)
         Filter.UPCOMING -> tasks.filter { !it.done && it.dueAt != null && it.dueAt >= tomorrow }.sortedWith(byTime)
@@ -119,6 +129,7 @@ fun TasksScreen(vm: TodoViewModel) {
     var deleting by remember { mutableStateOf<Task?>(null) }
     var quick by remember { mutableStateOf("") }
     val visible = remember(tasks, filter) { filterTasks(tasks, filter) }
+    LaunchedEffect(Unit) { vm.cleanupSubtasks() }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -178,6 +189,10 @@ fun TasksScreen(vm: TodoViewModel) {
                     onToggle = { vm.toggleDone(task) },
                     onEdit = { editing = task },
                     onDelete = { deleting = task },
+                    onTogglePin = { vm.togglePin(task) },
+                    onAddSub = { vm.addSubtask(task, it) },
+                    onToggleSub = { vm.toggleSubtask(task, it) },
+                    onDeleteSub = { vm.deleteSubtask(task, it) },
                 )
             }
             if (filter == Filter.DONE && visible.isNotEmpty()) {
@@ -299,20 +314,31 @@ private fun EmptyState(filter: Filter) {
 }
 
 @Composable
-private fun TaskCard(task: Task, onToggle: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun TaskCard(
+    task: Task,
+    onToggle: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onTogglePin: () -> Unit,
+    onAddSub: (String) -> Unit,
+    onToggleSub: (Subtask) -> Unit,
+    onDeleteSub: (Subtask) -> Unit,
+) {
     var menu by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable(task.id) { mutableStateOf(false) }
     val due = task.dueAt
     val overdue = !task.done && due != null && due < System.currentTimeMillis()
     val faded = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
 
     Card(onClick = onEdit, modifier = Modifier.fillMaxWidth()) {
+        Column {
         Row(Modifier.height(IntrinsicSize.Min)) {
             Box(
                 Modifier.width(6.dp).fillMaxHeight()
                     .background(if (task.done) Color.Transparent else priorityColor(task.priority))
             )
             Row(
-                Modifier.padding(start = 4.dp, end = 0.dp, top = 4.dp, bottom = 4.dp),
+                Modifier.weight(1f).padding(start = 4.dp, end = 0.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Checkbox(checked = task.done, onCheckedChange = { onToggle() })
@@ -344,6 +370,30 @@ private fun TaskCard(task: Task, onToggle: () -> Unit, onEdit: () -> Unit, onDel
                         if (task.category.isNotBlank()) Meta(Icons.Filled.Label, task.category, faded)
                     }
                 }
+                if (task.pinned) {
+                    Icon(
+                        Icons.Filled.PushPin, contentDescription = "מוצמד",
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                // Arrow: points up when closed, down when the subtasks are shown
+                Row(
+                    Modifier.clip(RoundedCornerShape(20.dp)).clickable { expanded = !expanded }
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (task.subtasks.isNotEmpty()) {
+                        Text(
+                            "${task.subtasks.count { it.done }}/${task.subtasks.size}",
+                            style = MaterialTheme.typography.labelMedium, color = faded,
+                        )
+                    }
+                    Icon(
+                        if (expanded) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp,
+                        contentDescription = "תתי משימות",
+                    )
+                }
                 if (task.reminder && !task.done) {
                     Icon(
                         Icons.Filled.Alarm, contentDescription = "תזכורת",
@@ -361,6 +411,13 @@ private fun TaskCard(task: Task, onToggle: () -> Unit, onEdit: () -> Unit, onDel
                             leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
                             onClick = { menu = false; onEdit() },
                         )
+                        if (!task.done) {
+                            DropdownMenuItem(
+                                text = { Text(if (task.pinned) "בטל הצמדה" else "הצמד") },
+                                leadingIcon = { Icon(Icons.Filled.PushPin, contentDescription = null) },
+                                onClick = { menu = false; onTogglePin() },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(if (task.done) "החזר לפעילות" else "הושלם") },
                             leadingIcon = {
@@ -378,6 +435,103 @@ private fun TaskCard(task: Task, onToggle: () -> Unit, onEdit: () -> Unit, onDel
                     }
                 }
             }
+        }
+        if (expanded) SubtasksSection(task, onAddSub, onToggleSub, onDeleteSub)
+        }
+    }
+}
+
+@Composable
+private fun SubtasksSection(
+    task: Task,
+    onAdd: (String) -> Unit,
+    onToggle: (Subtask) -> Unit,
+    onDelete: (Subtask) -> Unit,
+) {
+    var doneOpen by rememberSaveable(task.id) { mutableStateOf(false) }
+    var text by remember { mutableStateOf("") }
+    val open = task.subtasks.filter { !it.done }
+    val done = task.subtasks.filter { it.done }.sortedByDescending { it.completedAt ?: 0L }
+    val addNow = {
+        if (text.isNotBlank()) {
+            onAdd(text.trim())
+            text = ""
+        }
+    }
+
+    Column(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        open.forEach { SubtaskRow(it, onToggle, onDelete) }
+
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            placeholder = { Text("הוסף תת משימה…") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { addNow() }),
+            trailingIcon = {
+                IconButton(onClick = { addNow() }, enabled = text.isNotBlank()) {
+                    Icon(Icons.Filled.Add, contentDescription = "הוסף")
+                }
+            },
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        )
+
+        if (done.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { doneOpen = !doneOpen }
+                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "הושלמו (${done.size})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    if (doneOpen) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp,
+                    contentDescription = null, tint = MaterialTheme.colorScheme.outline,
+                )
+            }
+            if (doneOpen) {
+                done.forEach { SubtaskRow(it, onToggle, onDelete) }
+                Text(
+                    "תת משימות שהושלמו נמחקות אוטומטית אחרי 3 ימים.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.outline,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubtaskRow(sub: Subtask, onToggle: (Subtask) -> Unit, onDelete: (Subtask) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { onToggle(sub) }, modifier = Modifier.size(40.dp)) {
+            Icon(
+                if (sub.done) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                contentDescription = if (sub.done) "בטל השלמה" else "סמן כהושלם",
+                tint = if (sub.done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+            )
+        }
+        Text(
+            sub.title,
+            modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+            style = MaterialTheme.typography.bodyLarge,
+            textDecoration = if (sub.done) TextDecoration.LineThrough else null,
+            color = if (sub.done) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f) else MaterialTheme.colorScheme.onSurface,
+        )
+        IconButton(onClick = { onDelete(sub) }, modifier = Modifier.size(32.dp)) {
+            Icon(
+                Icons.Filled.Close, contentDescription = "מחק תת משימה",
+                tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(18.dp),
+            )
         }
     }
 }

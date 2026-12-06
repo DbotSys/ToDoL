@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import com.todol.app.data.CalendarRepository
 import com.todol.app.data.ExamEvent
 import com.todol.app.data.StatResets
+import com.todol.app.data.Subtask
 import com.todol.app.data.Task
 import com.todol.app.data.TaskRepository
 import kotlinx.coroutines.Dispatchers
@@ -74,6 +75,44 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
         ReminderScheduler.cancel(ctx, task.alarmCode)
     }
 
+    private fun update(task: Task, change: (Task) -> Task) {
+        val current = _tasks.value.firstOrNull { it.id == task.id } ?: return
+        save(change(current))
+    }
+
+    fun togglePin(task: Task) = update(task) { it.copy(pinned = !it.pinned) }
+
+    fun addSubtask(task: Task, title: String) = update(task) { t ->
+        val id = maxOf(System.currentTimeMillis(), (t.subtasks.maxOfOrNull { it.id } ?: 0L) + 1)
+        t.copy(subtasks = t.subtasks + Subtask(id, title))
+    }
+
+    fun toggleSubtask(task: Task, sub: Subtask) = update(task) { t ->
+        t.copy(subtasks = t.subtasks.map {
+            if (it.id != sub.id) it
+            else if (it.done) it.copy(done = false, completedAt = null)
+            else it.copy(done = true, completedAt = System.currentTimeMillis())
+        })
+    }
+
+    fun deleteSubtask(task: Task, sub: Subtask) = update(task) { t ->
+        t.copy(subtasks = t.subtasks.filterNot { it.id == sub.id })
+    }
+
+    /** Completed subtasks are removed automatically 3 days after being completed. */
+    fun cleanupSubtasks() {
+        val limit = System.currentTimeMillis() - 3L * 24 * 3600 * 1000
+        var changed = false
+        val cleaned = _tasks.value.map { t ->
+            val kept = t.subtasks.filterNot { it.done && (it.completedAt ?: 0L) < limit }
+            if (kept.size != t.subtasks.size) {
+                changed = true
+                t.copy(subtasks = kept)
+            } else t
+        }
+        if (changed) commit(cleaned)
+    }
+
     fun clearDone() {
         commit(_tasks.value.filterNot { it.done })
     }
@@ -89,6 +128,7 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     init {
+        cleanupSubtasks()
         refreshExams()
     }
 

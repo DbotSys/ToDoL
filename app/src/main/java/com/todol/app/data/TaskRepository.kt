@@ -76,6 +76,17 @@ class TaskRepository(context: Context) {
         put("done", t.done)
         put("createdAt", t.createdAt)
         t.completedAt?.let { put("completedAt", it) }
+        put("pinned", t.pinned)
+        put("subtasks", JSONArray().also { arr ->
+            t.subtasks.forEach { s ->
+                arr.put(JSONObject().apply {
+                    put("id", s.id)
+                    put("title", s.title)
+                    put("done", s.done)
+                    s.completedAt?.let { put("completedAt", it) }
+                })
+            }
+        })
     }
 
     private fun fromJson(o: JSONObject) = Task(
@@ -90,6 +101,18 @@ class TaskRepository(context: Context) {
         done = o.optBoolean("done", false),
         createdAt = o.optLong("createdAt", System.currentTimeMillis()),
         completedAt = if (o.has("completedAt")) o.getLong("completedAt") else null,
+        pinned = o.optBoolean("pinned", false),
+        subtasks = o.optJSONArray("subtasks")?.let { arr ->
+            (0 until arr.length()).map { i ->
+                val s = arr.getJSONObject(i)
+                Subtask(
+                    id = s.getLong("id"),
+                    title = s.optString("title"),
+                    done = s.optBoolean("done", false),
+                    completedAt = if (s.has("completedAt")) s.getLong("completedAt") else null,
+                )
+            }
+        } ?: emptyList(),
     )
 
     private companion object {
