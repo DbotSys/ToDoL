@@ -81,7 +81,7 @@ import java.time.LocalDate
 import java.util.Calendar
 
 enum class Filter(val label: String) {
-    TODAY("היום"), UPCOMING("קרובות"), ALL("הכל"), DONE("הושלמו")
+    ALL("הכל"), TODAY("היום"), UPCOMING("קרובות"), DONE("הושלמו")
 }
 
 private val CATEGORY_SUGGESTIONS = listOf("לימודים", "פרויקטים", "אישי", "עבודה", "בית", "ספורט")
@@ -100,7 +100,7 @@ fun filterTasks(tasks: List<Task>, filter: Filter): List<Task> {
 @Composable
 fun TasksScreen(vm: TodoViewModel) {
     val tasks by vm.tasks.collectAsState()
-    var filter by rememberSaveable { mutableStateOf(Filter.TODAY) }
+    var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     var editing by remember { mutableStateOf<Task?>(null) }
     var creating by remember { mutableStateOf(false) }
     val visible = remember(tasks, filter) { filterTasks(tasks, filter) }

@@ -35,6 +35,13 @@ class TaskRepository(context: Context) {
             .apply()
     }
 
+    var focusLength: Int
+        get() = prefs.getInt("focus_len", 25)
+        set(v) = prefs.edit().putInt("focus_len", v).apply()
+    var breakLength: Int
+        get() = prefs.getInt("break_len", 5)
+        set(v) = prefs.edit().putInt("break_len", v).apply()
+
     private fun toJson(t: Task) = JSONObject().apply {
         put("id", t.id)
         put("title", t.title)

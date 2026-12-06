@@ -67,7 +67,9 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Focus (Pomodoro) timer ----------
 
-    var focus by mutableStateOf(FocusState())
+    var focus by mutableStateOf(
+        FocusState(focusLen = repo.focusLength, breakLen = repo.breakLength, remainingSec = repo.focusLength * 60)
+    )
         private set
     var focusTaskId by mutableStateOf<Long?>(null)
     var focusMinutesToday by mutableIntStateOf(repo.focusMinutes(LocalDate.now()))
@@ -83,11 +85,15 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setFocusLength(min: Int) {
-        if (focus.running) return
-        focus = focus.copy(
-            focusLen = min,
-            breakLen = if (min >= 45) 10 else 5,
-        ).let { it.copy(remainingSec = it.totalSec) }
+        if (focus.running || min == focus.focusLen) return
+        repo.focusLength = min
+        focus = focus.copy(focusLen = min).let { it.copy(remainingSec = it.totalSec) }
+    }
+
+    fun setBreakLength(min: Int) {
+        if (focus.running || min == focus.breakLen) return
+        repo.breakLength = min
+        focus = focus.copy(breakLen = min).let { it.copy(remainingSec = it.totalSec) }
     }
 
     fun startTimer() {

@@ -28,7 +28,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -88,40 +87,38 @@ fun FocusScreen(vm: TodoViewModel) {
             }
         }
 
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(260.dp)) {
-            CircularProgressIndicator(
-                progress = { if (s.totalSec == 0) 0f else s.remainingSec / s.totalSec.toFloat() },
-                modifier = Modifier.fillMaxSize(),
-                color = ringColor,
-                strokeWidth = 14.dp,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                strokeCap = StrokeCap.Round,
-            )
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    "%02d:%02d".format(s.remainingSec / 60, s.remainingSec % 60),
-                    fontSize = 60.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    if (s.running) "רץ…" else "מושהה",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.outline,
-                )
+        val idle = !s.running && s.remainingSec == s.totalSec
+        if (idle) {
+            // Pick lengths with scroll wheels, like the phone's timer
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                WheelColumn("פוקוס", s.focusLen, 1..180, vm::setFocusLength, highlighted = isFocus)
+                WheelColumn("הפסקה", s.breakLen, 1..60, vm::setBreakLength, highlighted = !isFocus)
             }
-        }
-
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            listOf(15, 25, 45, 60).forEach { m ->
-                FilterChip(
-                    selected = s.focusLen == m,
-                    onClick = { vm.setFocusLength(m) },
-                    enabled = !s.running,
-                    label = { Text("$m דק׳") },
+        } else {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(260.dp)) {
+                CircularProgressIndicator(
+                    progress = { if (s.totalSec == 0) 0f else s.remainingSec / s.totalSec.toFloat() },
+                    modifier = Modifier.fillMaxSize(),
+                    color = ringColor,
+                    strokeWidth = 14.dp,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    strokeCap = StrokeCap.Round,
                 )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        "%02d:%02d".format(s.remainingSec / 60, s.remainingSec % 60),
+                        fontSize = 60.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        if (s.running) "רץ…" else "מושהה",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                }
             }
         }
 
@@ -155,6 +152,22 @@ fun FocusScreen(vm: TodoViewModel) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.outline,
         )
+    }
+}
+
+@Composable
+private fun WheelColumn(label: String, value: Int, range: IntRange, onChange: (Int) -> Unit, highlighted: Boolean) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            label,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Normal,
+            color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(8.dp))
+        NumberWheel(range = range, value = value, onValueChange = onChange, modifier = Modifier.width(110.dp))
+        Spacer(Modifier.height(4.dp))
+        Text("דקות", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.outline)
     }
 }
 
