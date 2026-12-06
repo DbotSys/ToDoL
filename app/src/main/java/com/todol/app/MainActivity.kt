@@ -42,6 +42,12 @@ import com.todol.app.ui.TasksScreen
 import com.todol.app.ui.ToDoTheme
 
 class MainActivity : ComponentActivity() {
+    /** Opening the app silences a ringing timer. */
+    override fun onResume() {
+        super.onResume()
+        AlarmService.stop(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

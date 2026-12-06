@@ -141,7 +141,7 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             "☕ ההפסקה נגמרה" to "חוזרים לפוקוס!"
         }
-        ReminderScheduler.schedule(ctx, ReminderScheduler.FOCUS_CODE, endAt, title, text)
+        ReminderScheduler.scheduleRinging(ctx, ReminderScheduler.FOCUS_CODE, endAt, title, text)
 
         timerJob?.cancel()
         timerJob = viewModelScope.launch {

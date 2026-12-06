@@ -14,6 +14,7 @@ object ReminderScheduler {
     private const val EXTRA_ID = "id"
     private const val EXTRA_TITLE = "title"
     private const val EXTRA_TEXT = "text"
+    private const val EXTRA_RING = "ring"
 
     fun schedule(context: Context, code: Int, atMillis: Long, title: String, text: String) {
         val am = context.getSystemService(AlarmManager::class.java)
@@ -24,6 +25,23 @@ object ReminderScheduler {
             else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pi)
         } catch (_: SecurityException) {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pi)
+        }
+    }
+
+    /**
+     * Rings like an alarm clock at [atMillis]: exact, works in Doze, and plays the alarm sound
+     * even when the screen is off, the phone is locked or the app is closed.
+     */
+    fun scheduleRinging(context: Context, code: Int, atMillis: Long, title: String, text: String) {
+        val am = context.getSystemService(AlarmManager::class.java)
+        val show = PendingIntent.getActivity(
+            context, 0, Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        try {
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(atMillis, show), pending(context, code, title, text, ring = true))
+        } catch (_: SecurityException) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending(context, code, title, text, ring = true))
         }
     }
 
@@ -46,9 +64,10 @@ object ReminderScheduler {
         }
     }
 
-    private fun pending(context: Context, code: Int, title: String?, text: String?): PendingIntent {
+    private fun pending(context: Context, code: Int, title: String?, text: String?, ring: Boolean = false): PendingIntent {
         val intent = Intent(context, ReminderReceiver::class.java).apply {
             putExtra(EXTRA_ID, code)
+            if (ring) putExtra(EXTRA_RING, true)
             title?.let { putExtra(EXTRA_TITLE, it) }
             text?.let { putExtra(EXTRA_TEXT, it) }
         }
@@ -59,12 +78,18 @@ object ReminderScheduler {
     }
 
     internal fun fire(context: Context, intent: Intent) {
-        Notifications.show(
-            context,
-            intent.getIntExtra(EXTRA_ID, 0),
-            intent.getStringExtra(EXTRA_TITLE) ?: "ToDo",
-            intent.getStringExtra(EXTRA_TEXT) ?: "",
-        )
+        val id = intent.getIntExtra(EXTRA_ID, 0)
+        val title = intent.getStringExtra(EXTRA_TITLE) ?: "ToDo"
+        val text = intent.getStringExtra(EXTRA_TEXT) ?: ""
+        if (intent.getBooleanExtra(EXTRA_RING, false)) {
+            try {
+                AlarmService.start(context, title, text)
+                return
+            } catch (_: Exception) {
+                // Fall back to a normal notification below
+            }
+        }
+        Notifications.show(context, id, title, text)
     }
 }
 
