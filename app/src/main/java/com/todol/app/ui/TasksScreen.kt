@@ -466,7 +466,7 @@ private fun SubtasksSection(
 
     Column(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         OutlinedTextField(
             value = text,
@@ -528,7 +528,8 @@ private fun SubtasksSection(
 
 @Composable
 private fun SubtaskRow(sub: Subtask, onToggle: (Subtask) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // The circle stays level with the first line of text, even when the title wraps
+    Row(verticalAlignment = Alignment.Top) {
         IconButton(onClick = { onToggle(sub) }, modifier = Modifier.size(40.dp)) {
             Icon(
                 if (sub.done) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
@@ -538,7 +539,7 @@ private fun SubtaskRow(sub: Subtask, onToggle: (Subtask) -> Unit) {
         }
         Text(
             sub.title,
-            modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+            modifier = Modifier.weight(1f).padding(start = 4.dp, end = 8.dp, top = 8.dp),
             style = MaterialTheme.typography.bodyLarge,
             textDecoration = if (sub.done) TextDecoration.LineThrough else null,
             color = if (sub.done) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f) else MaterialTheme.colorScheme.onSurface,
