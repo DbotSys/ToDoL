@@ -2,6 +2,8 @@
 
 package com.todol.app.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
@@ -33,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,9 +45,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.todol.app.FocusMode
@@ -91,7 +99,7 @@ fun FocusScreen(vm: TodoViewModel) {
         if (idle) {
             // Focus length is picked before starting; break length only once the focus time is over
             if (isFocus) {
-                WheelColumn("משך הפוקוס", s.focusLen, 1..180, vm::setFocusLength, highlighted = true)
+                DurationPicker(s.focusSec, vm::setFocusSeconds)
             } else {
                 Text(
                     "זמן להפסקה ☕",
@@ -128,6 +136,7 @@ fun FocusScreen(vm: TodoViewModel) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(
                 onClick = { if (s.running) vm.pauseTimer() else vm.startTimer() },
+                enabled = s.running || s.remainingSec > 0,
                 modifier = Modifier.height(56.dp),
             ) {
                 Icon(if (s.running) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = null)
@@ -159,6 +168,62 @@ fun FocusScreen(vm: TodoViewModel) {
             color = MaterialTheme.colorScheme.outline,
         )
     }
+}
+
+private val WHEEL_W = 88.dp
+
+/** Hours : minutes : seconds wheels plus quick presets, like the phone's timer. */
+@Composable
+private fun DurationPicker(totalSec: Int, onChange: (Int) -> Unit) {
+    val h = totalSec / 3600
+    val m = totalSec % 3600 / 60
+    val sec = totalSec % 60
+
+    // Clock digits always read left-to-right: hours on the left, seconds on the right
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                listOf("שעות", "דקות", "שניות").forEachIndexed { i, label ->
+                    if (i > 0) Spacer(Modifier.width(16.dp))
+                    Text(
+                        label,
+                        modifier = Modifier.width(WHEEL_W),
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                NumberWheel(0..99, h, { onChange(it * 3600 + m * 60 + sec) }, Modifier.width(WHEEL_W),
+                    itemHeight = 60.dp, visibleCount = 3, loop = true, pad = true, centerSp = 40)
+                Colon()
+                NumberWheel(0..59, m, { onChange(h * 3600 + it * 60 + sec) }, Modifier.width(WHEEL_W),
+                    itemHeight = 60.dp, visibleCount = 3, loop = true, pad = true, centerSp = 40)
+                Colon()
+                NumberWheel(0..59, sec, { onChange(h * 3600 + m * 60 + it) }, Modifier.width(WHEEL_W),
+                    itemHeight = 60.dp, visibleCount = 3, loop = true, pad = true, centerSp = 40)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                listOf(15, 25, 45).forEach { min ->
+                    Box(
+                        Modifier.size(78.dp).clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable { onChange(min * 60) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("%02d:00".format(min), style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Colon() {
+    Text(":", modifier = Modifier.width(16.dp), textAlign = TextAlign.Center, fontSize = 40.sp, fontWeight = FontWeight.Bold)
 }
 
 @Composable

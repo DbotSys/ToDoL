@@ -34,7 +34,10 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** A vertical scroll wheel that snaps to a number, like the phone's timer picker. */
+/**
+ * A vertical scroll wheel that snaps to a number, like the phone's timer picker.
+ * With [loop] the numbers wrap around (…58, 59, 00, 01…). [value] changes from outside scroll the wheel.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NumberWheel(
@@ -44,30 +47,56 @@ fun NumberWheel(
     modifier: Modifier = Modifier,
     itemHeight: Dp = 52.dp,
     visibleCount: Int = 5,
+    loop: Boolean = false,
+    pad: Boolean = false,
+    centerSp: Int = 34,
 ) {
-    val values = remember(range) { range.toList() }
-    val state = rememberLazyListState(
-        initialFirstVisibleItemIndex = (value - range.first).coerceIn(values.indices)
-    )
+    val n = range.last - range.first + 1
+    val total = if (loop) n * 1000 else n
+    val startIndex = (if (loop) n * 500 else 0) + (value - range.first).coerceIn(0, n - 1)
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = startIndex)
     val fling = rememberSnapFlingBehavior(lazyListState = state, snapPosition = SnapPosition.Center)
     val itemPx = with(LocalDensity.current) { itemHeight.toPx() }
-    val centerIndex by remember(state, itemPx) {
+    val centerIndex by remember(state, itemPx, total) {
         derivedStateOf {
             (state.firstVisibleItemIndex + (state.firstVisibleItemScrollOffset / itemPx).roundToInt())
-                .coerceIn(values.indices)
+                .coerceIn(0, total - 1)
         }
     }
+    fun valueAt(index: Int) = range.first + index % n
+
     val haptic = LocalHapticFeedback.current
     val currentOnChange by rememberUpdatedState(onValueChange)
+    // True while the wheel is being moved by code (e.g. a preset button), so it doesn't echo intermediate values.
+    val programmatic = remember { booleanArrayOf(false) }
 
     LaunchedEffect(state) {
         var last = centerIndex
         snapshotFlow { centerIndex }.collect { i ->
             if (i != last) {
                 last = i
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                currentOnChange(values[i])
+                if (!programmatic[0]) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    currentOnChange(valueAt(i))
+                }
             }
+        }
+    }
+
+    LaunchedEffect(value) {
+        val current = centerIndex
+        if (programmatic[0] || state.isScrollInProgress || valueAt(current) == value) return@LaunchedEffect
+        val want = (value - range.first).coerceIn(0, n - 1)
+        val target = if (loop) {
+            var delta = (want - current % n + n) % n
+            if (delta > n / 2) delta -= n
+            (current + delta).coerceIn(0, total - 1)
+        } else want
+        programmatic[0] = true
+        try {
+            state.animateScrollToItem(target)
+        } finally {
+            programmatic[0] = false
         }
     }
 
@@ -85,12 +114,13 @@ fun NumberWheel(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxSize(),
         ) {
-            items(values.size) { i ->
+            items(total) { i ->
                 val dist = abs(i - centerIndex)
+                val v = valueAt(i)
                 Box(Modifier.height(itemHeight).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Text(
-                        "${values[i]}",
-                        fontSize = if (dist == 0) 34.sp else 24.sp,
+                        if (pad) "%02d".format(v) else "$v",
+                        fontSize = if (dist == 0) centerSp.sp else (centerSp * 0.7f).sp,
                         fontWeight = if (dist == 0) FontWeight.Bold else FontWeight.Normal,
                         color = (if (dist == 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
                             .copy(alpha = when (dist) { 0 -> 1f; 1 -> 0.5f; else -> 0.22f }),

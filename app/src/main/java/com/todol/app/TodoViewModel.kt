@@ -29,12 +29,12 @@ enum class ExamStatus { LOADING, LIVE, OFFLINE }
 
 data class FocusState(
     val mode: FocusMode = FocusMode.FOCUS,
-    val focusLen: Int = 25,
+    val focusSec: Int = 25 * 60,
     val breakLen: Int = 5,
     val remainingSec: Int = 25 * 60,
     val running: Boolean = false,
 ) {
-    val totalSec: Int get() = (if (mode == FocusMode.FOCUS) focusLen else breakLen) * 60
+    val totalSec: Int get() = if (mode == FocusMode.FOCUS) focusSec else breakLen * 60
 }
 
 class TodoViewModel(app: Application) : AndroidViewModel(app) {
@@ -103,7 +103,7 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- Focus (Pomodoro) timer ----------
 
     var focus by mutableStateOf(
-        FocusState(focusLen = repo.focusLength, breakLen = repo.breakLength, remainingSec = repo.focusLength * 60)
+        FocusState(focusSec = repo.focusSeconds, breakLen = repo.breakLength, remainingSec = repo.focusSeconds)
     )
         private set
     var focusTaskId by mutableStateOf<Long?>(null)
@@ -119,10 +119,10 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
         sessionsToday = repo.focusSessions(LocalDate.now())
     }
 
-    fun setFocusLength(min: Int) {
-        if (focus.running || min == focus.focusLen) return
-        repo.focusLength = min
-        focus = focus.copy(focusLen = min).let { it.copy(remainingSec = it.totalSec) }
+    fun setFocusSeconds(sec: Int) {
+        if (focus.running || sec == focus.focusSec) return
+        repo.focusSeconds = sec
+        focus = focus.copy(focusSec = sec).let { it.copy(remainingSec = it.totalSec) }
     }
 
     fun setBreakLength(min: Int) {
@@ -132,7 +132,7 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun startTimer() {
-        if (focus.running) return
+        if (focus.running || focus.remainingSec <= 0) return
         val endAt = System.currentTimeMillis() + focus.remainingSec * 1000L
         focus = focus.copy(running = true)
         val taskTitle = _tasks.value.firstOrNull { it.id == focusTaskId }?.title
@@ -175,7 +175,7 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun finishPhase(completed: Boolean) {
         if (completed && focus.mode == FocusMode.FOCUS) {
-            repo.addFocusSession(LocalDate.now(), focus.focusLen)
+            repo.addFocusSession(LocalDate.now(), (focus.focusSec + 30) / 60)
             refreshFocusStats()
         }
         val next = if (focus.mode == FocusMode.FOCUS) FocusMode.BREAK else FocusMode.FOCUS
