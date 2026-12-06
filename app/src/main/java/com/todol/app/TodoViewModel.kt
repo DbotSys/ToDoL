@@ -1,0 +1,147 @@
+package com.todol.app
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.todol.app.data.Task
+import com.todol.app.data.TaskRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+enum class FocusMode { FOCUS, BREAK }
+
+data class FocusState(
+    val mode: FocusMode = FocusMode.FOCUS,
+    val focusLen: Int = 25,
+    val breakLen: Int = 5,
+    val remainingSec: Int = 25 * 60,
+    val running: Boolean = false,
+) {
+    val totalSec: Int get() = (if (mode == FocusMode.FOCUS) focusLen else breakLen) * 60
+}
+
+class TodoViewModel(app: Application) : AndroidViewModel(app) {
+    private val repo = TaskRepository(app)
+    private val ctx get() = getApplication<Application>()
+
+    private val _tasks = MutableStateFlow(repo.loadTasks())
+    val tasks: StateFlow<List<Task>> = _tasks.asStateFlow()
+
+    private fun commit(list: List<Task>) {
+        _tasks.value = list
+        repo.saveTasks(list)
+    }
+
+    fun save(task: Task) {
+        val list = _tasks.value
+        commit(
+            if (list.any { it.id == task.id }) list.map { if (it.id == task.id) task else it }
+            else list + task
+        )
+        ReminderScheduler.sync(ctx, task)
+    }
+
+    fun toggleDone(task: Task) {
+        val nowDone = !task.done
+        save(task.copy(done = nowDone, completedAt = if (nowDone) System.currentTimeMillis() else null))
+    }
+
+    fun delete(task: Task) {
+        commit(_tasks.value.filterNot { it.id == task.id })
+        ReminderScheduler.cancel(ctx, task.alarmCode)
+    }
+
+    fun clearDone() {
+        commit(_tasks.value.filterNot { it.done })
+    }
+
+    // ---------- Focus (Pomodoro) timer ----------
+
+    var focus by mutableStateOf(FocusState())
+        private set
+    var focusTaskId by mutableStateOf<Long?>(null)
+    var focusMinutesToday by mutableIntStateOf(repo.focusMinutes(LocalDate.now()))
+        private set
+    var sessionsToday by mutableIntStateOf(repo.focusSessions(LocalDate.now()))
+        private set
+
+    private var timerJob: Job? = null
+
+    fun refreshFocusStats() {
+        focusMinutesToday = repo.focusMinutes(LocalDate.now())
+        sessionsToday = repo.focusSessions(LocalDate.now())
+    }
+
+    fun setFocusLength(min: Int) {
+        if (focus.running) return
+        focus = focus.copy(
+            focusLen = min,
+            breakLen = if (min >= 45) 10 else 5,
+        ).let { it.copy(remainingSec = it.totalSec) }
+    }
+
+    fun startTimer() {
+        if (focus.running) return
+        val endAt = System.currentTimeMillis() + focus.remainingSec * 1000L
+        focus = focus.copy(running = true)
+        val taskTitle = _tasks.value.firstOrNull { it.id == focusTaskId }?.title
+        val (title, text) = if (focus.mode == FocusMode.FOCUS) {
+            "🎯 סשן פוקוס הסתיים" to (taskTitle?.let { "עבודה טובה על: $it. זמן להפסקה!" } ?: "עבודה טובה! זמן להפסקה.")
+        } else {
+            "☕ ההפסקה נגמרה" to "חוזרים לפוקוס!"
+        }
+        ReminderScheduler.schedule(ctx, ReminderScheduler.FOCUS_CODE, endAt, title, text)
+
+        timerJob?.cancel()
+        timerJob = viewModelScope.launch {
+            while (isActive) {
+                val left = ((endAt - System.currentTimeMillis() + 999) / 1000).toInt()
+                if (left <= 0) {
+                    finishPhase(completed = true)
+                    break
+                }
+                focus = focus.copy(remainingSec = left)
+                delay(250)
+            }
+        }
+    }
+
+    fun pauseTimer() {
+        timerJob?.cancel()
+        ReminderScheduler.cancel(ctx, ReminderScheduler.FOCUS_CODE)
+        focus = focus.copy(running = false)
+    }
+
+    fun resetTimer() {
+        pauseTimer()
+        focus = focus.copy(remainingSec = focus.totalSec)
+    }
+
+    fun skipPhase() {
+        pauseTimer()
+        finishPhase(completed = false)
+    }
+
+    private fun finishPhase(completed: Boolean) {
+        if (completed && focus.mode == FocusMode.FOCUS) {
+            repo.addFocusSession(LocalDate.now(), focus.focusLen)
+            refreshFocusStats()
+        }
+        val next = if (focus.mode == FocusMode.FOCUS) FocusMode.BREAK else FocusMode.FOCUS
+        focus = focus.copy(mode = next, running = false).let { it.copy(remainingSec = it.totalSec) }
+    }
+
+    override fun onCleared() {
+        timerJob?.cancel()
+    }
+}

@@ -1,0 +1,452 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+
+package com.todol.app.ui
+
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.HourglassEmpty
+import androidx.compose.material.icons.filled.Label
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.todol.app.HEADER_FMT
+import com.todol.app.TodoViewModel
+import com.todol.app.data.Task
+import com.todol.app.dueOn
+import com.todol.app.formatDue
+import com.todol.app.formatMinutes
+import com.todol.app.startOfDay
+import com.todol.app.toLocalDate
+import java.time.LocalDate
+import java.util.Calendar
+
+enum class Filter(val label: String) {
+    TODAY("היום"), UPCOMING("קרובות"), ALL("הכל"), DONE("הושלמו")
+}
+
+private val CATEGORY_SUGGESTIONS = listOf("לימודים", "פרויקטים", "אישי", "עבודה", "בית", "ספורט")
+
+fun filterTasks(tasks: List<Task>, filter: Filter): List<Task> {
+    val tomorrow = startOfDay(LocalDate.now().plusDays(1))
+    val byTime = compareBy<Task> { it.dueAt ?: Long.MAX_VALUE }.thenByDescending { it.priority }
+    return when (filter) {
+        Filter.TODAY -> tasks.filter { !it.done && it.dueAt != null && it.dueAt < tomorrow }.sortedWith(byTime)
+        Filter.UPCOMING -> tasks.filter { !it.done && it.dueAt != null && it.dueAt >= tomorrow }.sortedWith(byTime)
+        Filter.ALL -> tasks.filter { !it.done }.sortedWith(byTime)
+        Filter.DONE -> tasks.filter { it.done }.sortedByDescending { it.completedAt ?: 0L }
+    }
+}
+
+@Composable
+fun TasksScreen(vm: TodoViewModel) {
+    val tasks by vm.tasks.collectAsState()
+    var filter by rememberSaveable { mutableStateOf(Filter.TODAY) }
+    var editing by remember { mutableStateOf<Task?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    val visible = remember(tasks, filter) { filterTasks(tasks, filter) }
+
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item { TodayHeader(tasks) }
+            item {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Filter.entries.forEach { f ->
+                        FilterChip(
+                            selected = filter == f,
+                            onClick = { filter = f },
+                            label = { Text(f.label) },
+                        )
+                    }
+                }
+            }
+            if (visible.isEmpty()) {
+                item { EmptyState(filter) }
+            }
+            items(visible, key = { it.id }) { task ->
+                TaskCard(task, onToggle = { vm.toggleDone(task) }, onClick = { editing = task })
+            }
+            if (filter == Filter.DONE && visible.isNotEmpty()) {
+                item {
+                    TextButton(onClick = vm::clearDone) {
+                        Text("מחק את כל המשימות שהושלמו", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+        ExtendedFloatingActionButton(
+            onClick = { creating = true },
+            icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+            text = { Text("משימה חדשה") },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+        )
+    }
+
+    if (creating) {
+        TaskEditorDialog(
+            initial = null,
+            defaultDue = when (filter) {
+                Filter.TODAY -> dueOn(LocalDate.now(), null)
+                Filter.UPCOMING -> dueOn(LocalDate.now().plusDays(1), null)
+                else -> null
+            },
+            onDismiss = { creating = false },
+            onSave = { vm.save(it); creating = false },
+            onDelete = null,
+        )
+    }
+    editing?.let { task ->
+        TaskEditorDialog(
+            initial = task,
+            defaultDue = null,
+            onDismiss = { editing = null },
+            onSave = { vm.save(it); editing = null },
+            onDelete = { vm.delete(task); editing = null },
+        )
+    }
+}
+
+@Composable
+private fun TodayHeader(tasks: List<Task>) {
+    val today = LocalDate.now()
+    val tomorrow = startOfDay(today.plusDays(1))
+    val doneToday = tasks.count { it.done && it.completedAt?.toLocalDate() == today }
+    val pendingToday = tasks.filter { !it.done && it.dueAt != null && it.dueAt < tomorrow }
+    val plannedMin = pendingToday.sumOf { it.estimateMin }
+    val total = doneToday + pendingToday.size
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(today.format(HEADER_FMT), style = MaterialTheme.typography.labelLarge)
+            Text(
+                when {
+                    total == 0 -> "אין משימות להיום"
+                    pendingToday.isEmpty() -> "סיימת הכל להיום! 🎉"
+                    else -> "נשארו ${pendingToday.size} משימות להיום"
+                },
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            if (plannedMin > 0) {
+                Text("זמן מתוכנן: ${formatMinutes(plannedMin)}", style = MaterialTheme.typography.bodyMedium)
+            }
+            if (total > 0) {
+                Spacer(Modifier.height(4.dp))
+                LinearProgressIndicator(
+                    progress = { doneToday / total.toFloat() },
+                    modifier = Modifier.fillMaxWidth().height(8.dp),
+                    strokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
+                )
+                Text("$doneToday מתוך $total הושלמו", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(filter: Filter) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            Icons.Filled.HourglassEmpty, contentDescription = null,
+            modifier = Modifier.size(48.dp),
+            tint = MaterialTheme.colorScheme.outline,
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            when (filter) {
+                Filter.TODAY -> "אין משימות להיום. לחץ על \"משימה חדשה\" כדי להוסיף."
+                Filter.UPCOMING -> "אין משימות מתוכננות לימים הקרובים."
+                Filter.ALL -> "אין משימות פתוחות."
+                Filter.DONE -> "עוד לא השלמת משימות."
+            },
+            color = MaterialTheme.colorScheme.outline,
+        )
+    }
+}
+
+@Composable
+private fun TaskCard(task: Task, onToggle: () -> Unit, onClick: () -> Unit) {
+    val due = task.dueAt
+    val overdue = !task.done && due != null && due < System.currentTimeMillis()
+    val faded = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.height(IntrinsicSize.Min)) {
+            Box(
+                Modifier.width(6.dp).fillMaxHeight()
+                    .background(if (task.done) Color.Transparent else priorityColor(task.priority))
+            )
+            Row(
+                Modifier.padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = task.done, onCheckedChange = { onToggle() })
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        task.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        textDecoration = if (task.done) TextDecoration.LineThrough else null,
+                        color = if (task.done) faded else MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (task.notes.isNotBlank()) {
+                        Text(
+                            task.notes,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = faded,
+                        )
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (due != null) {
+                            Meta(
+                                Icons.Filled.Schedule,
+                                (if (overdue) "באיחור · " else "") + formatDue(due),
+                                if (overdue) MaterialTheme.colorScheme.error else faded,
+                            )
+                        }
+                        if (task.estimateMin > 0) Meta(Icons.Filled.HourglassEmpty, formatMinutes(task.estimateMin), faded)
+                        if (task.category.isNotBlank()) Meta(Icons.Filled.Label, task.category, faded)
+                    }
+                }
+                if (task.reminder && !task.done) {
+                    Icon(
+                        Icons.Filled.Alarm, contentDescription = "תזכורת",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Meta(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(text, style = MaterialTheme.typography.labelMedium, color = color)
+    }
+}
+
+private fun pickDateTime(context: Context, initial: Long?, onPicked: (Long) -> Unit) {
+    val cal = Calendar.getInstance().apply { if (initial != null) timeInMillis = initial }
+    DatePickerDialog(context, { _, y, m, d ->
+        TimePickerDialog(context, { _, h, min ->
+            cal.set(y, m, d, h, min, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            onPicked(cal.timeInMillis)
+        }, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), true).show()
+    }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+}
+
+@Composable
+private fun TaskEditorDialog(
+    initial: Task?,
+    defaultDue: Long?,
+    onDismiss: () -> Unit,
+    onSave: (Task) -> Unit,
+    onDelete: (() -> Unit)?,
+) {
+    val context = LocalContext.current
+    var title by remember { mutableStateOf(initial?.title ?: "") }
+    var notes by remember { mutableStateOf(initial?.notes ?: "") }
+    var dueAt by remember { mutableStateOf(initial?.dueAt ?: defaultDue) }
+    var priority by remember { mutableIntStateOf(initial?.priority ?: 1) }
+    var category by remember { mutableStateOf(initial?.category ?: "") }
+    var estimate by remember { mutableStateOf(initial?.estimateMin?.takeIf { it > 0 }?.toString() ?: "") }
+    var reminder by remember { mutableStateOf(initial?.reminder ?: false) }
+    val today = LocalDate.now()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "משימה חדשה" else "עריכת משימה") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(
+                    value = title, onValueChange = { title = it },
+                    label = { Text("מה צריך לעשות?") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = notes, onValueChange = { notes = it },
+                    label = { Text("הערות") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Text("מועד", style = MaterialTheme.typography.labelLarge)
+                val dueDay = dueAt?.toLocalDate()
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = dueDay == today,
+                        onClick = { dueAt = dueOn(today, dueAt) },
+                        label = { Text("היום") },
+                    )
+                    FilterChip(
+                        selected = dueDay == today.plusDays(1),
+                        onClick = { dueAt = dueOn(today.plusDays(1), dueAt) },
+                        label = { Text("מחר") },
+                    )
+                    FilterChip(
+                        selected = dueAt == null,
+                        onClick = { dueAt = null; reminder = false },
+                        label = { Text("ללא") },
+                    )
+                }
+                AssistChip(
+                    onClick = { pickDateTime(context, dueAt) { dueAt = it } },
+                    label = { Text(dueAt?.let { "📅 " + formatDue(it) + " · שנה" } ?: "בחר תאריך ושעה") },
+                    leadingIcon = { Icon(Icons.Filled.Event, contentDescription = null) },
+                )
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("תזכורת", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            if (dueAt == null) "בחר מועד כדי להפעיל" else "התראה בזמן המשימה",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Switch(checked = reminder, onCheckedChange = { reminder = it }, enabled = dueAt != null)
+                }
+
+                Text("עדיפות", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(2, 1, 0).forEach { p ->
+                        FilterChip(
+                            selected = priority == p,
+                            onClick = { priority = p },
+                            label = { Text(priorityLabel(p)) },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Flag, contentDescription = null, tint = priorityColor(p), modifier = Modifier.size(18.dp))
+                            },
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = estimate,
+                    onValueChange = { v -> estimate = v.filter { it.isDigit() }.take(4) },
+                    label = { Text("זמן משוער (דקות)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = category, onValueChange = { category = it },
+                    label = { Text("קטגוריה") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CATEGORY_SUGGESTIONS.forEach { c ->
+                        SuggestionChip(onClick = { category = c }, label = { Text(c) })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = title.isNotBlank(),
+                onClick = {
+                    val base = initial ?: Task(title = "")
+                    onSave(
+                        base.copy(
+                            title = title.trim(),
+                            notes = notes.trim(),
+                            dueAt = dueAt,
+                            priority = priority,
+                            category = category.trim(),
+                            estimateMin = estimate.toIntOrNull() ?: 0,
+                            reminder = reminder && dueAt != null,
+                        )
+                    )
+                },
+            ) { Text("שמור") }
+        },
+        dismissButton = {
+            Row {
+                if (onDelete != null) {
+                    TextButton(onClick = onDelete) { Text("מחק", color = MaterialTheme.colorScheme.error) }
+                }
+                TextButton(onClick = onDismiss) { Text("ביטול") }
+            }
+        },
+        shape = RoundedCornerShape(24.dp),
+    )
+}

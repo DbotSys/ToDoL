@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.ToDo" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#A5B4FC</item>
+        <item name="android:windowBackground">#1C1B1F</item>
+    </style>
+</resources>

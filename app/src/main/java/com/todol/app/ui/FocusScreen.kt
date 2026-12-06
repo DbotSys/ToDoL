@@ -1,0 +1,167 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+
+package com.todol.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.todol.app.FocusMode
+import com.todol.app.TodoViewModel
+
+@Composable
+fun FocusScreen(vm: TodoViewModel) {
+    val s = vm.focus
+    val tasks by vm.tasks.collectAsState()
+    val pending = tasks.filter { !it.done }
+    val current = pending.firstOrNull { it.id == vm.focusTaskId }
+    val isFocus = s.mode == FocusMode.FOCUS
+    val ringColor = if (isFocus) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+
+    LaunchedEffect(Unit) { vm.refreshFocusStats() }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        Text(
+            if (isFocus) "🎯 זמן פוקוס" else "☕ הפסקה",
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+        )
+
+        Box {
+            var expanded by remember { mutableStateOf(false) }
+            OutlinedButton(onClick = { expanded = true }) {
+                Text(
+                    current?.let { "עובד על: ${it.title}" } ?: "בחר משימה לעבוד עליה",
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                DropdownMenuItem(text = { Text("ללא משימה") }, onClick = { vm.focusTaskId = null; expanded = false })
+                pending.forEach { t ->
+                    DropdownMenuItem(text = { Text(t.title) }, onClick = { vm.focusTaskId = t.id; expanded = false })
+                }
+            }
+        }
+
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(260.dp)) {
+            CircularProgressIndicator(
+                progress = { if (s.totalSec == 0) 0f else s.remainingSec / s.totalSec.toFloat() },
+                modifier = Modifier.fillMaxSize(),
+                color = ringColor,
+                strokeWidth = 14.dp,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                strokeCap = StrokeCap.Round,
+            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    "%02d:%02d".format(s.remainingSec / 60, s.remainingSec % 60),
+                    fontSize = 60.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    if (s.running) "רץ…" else "מושהה",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.outline,
+                )
+            }
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            listOf(15, 25, 45, 60).forEach { m ->
+                FilterChip(
+                    selected = s.focusLen == m,
+                    onClick = { vm.setFocusLength(m) },
+                    enabled = !s.running,
+                    label = { Text("$m דק׳") },
+                )
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(
+                onClick = { if (s.running) vm.pauseTimer() else vm.startTimer() },
+                modifier = Modifier.height(56.dp),
+            ) {
+                Icon(if (s.running) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text(if (s.running) "השהה" else "התחל")
+            }
+            OutlinedButton(onClick = vm::resetTimer, modifier = Modifier.height(56.dp)) {
+                Icon(Icons.Filled.Replay, contentDescription = "איפוס")
+            }
+            OutlinedButton(onClick = vm::skipPhase, modifier = Modifier.height(56.dp)) {
+                Icon(Icons.Filled.SkipNext, contentDescription = "דלג")
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                StatPair("${vm.sessionsToday}", "סשנים היום")
+                StatPair("${vm.focusMinutesToday}", "דקות פוקוס היום")
+            }
+        }
+
+        Text(
+            "שיטת פומודורו: עבוד בריכוז מלא עד שהטיימר נגמר, ואז קח הפסקה קצרה. " +
+                "תקבל התראה גם אם האפליקציה סגורה.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.outline,
+        )
+    }
+}
+
+@Composable
+private fun StatPair(value: String, label: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text(label, style = MaterialTheme.typography.bodySmall)
+    }
+}
