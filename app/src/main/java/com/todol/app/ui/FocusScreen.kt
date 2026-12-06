@@ -89,13 +89,16 @@ fun FocusScreen(vm: TodoViewModel) {
 
         val idle = !s.running && s.remainingSec == s.totalSec
         if (idle) {
-            // Pick lengths with scroll wheels, like the phone's timer
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(28.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                WheelColumn("פוקוס", s.focusLen, 1..180, vm::setFocusLength, highlighted = isFocus)
-                WheelColumn("הפסקה", s.breakLen, 1..60, vm::setBreakLength, highlighted = !isFocus)
+            // Focus length is picked before starting; break length only once the focus time is over
+            if (isFocus) {
+                WheelColumn("משך הפוקוס", s.focusLen, 1..180, vm::setFocusLength, highlighted = true)
+            } else {
+                Text(
+                    "זמן להפסקה ☕",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.outline,
+                )
+                WheelColumn("כמה זמן הפסקה?", s.breakLen, 1..60, vm::setBreakLength, highlighted = true)
             }
         } else {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.size(260.dp)) {
@@ -129,13 +132,16 @@ fun FocusScreen(vm: TodoViewModel) {
             ) {
                 Icon(if (s.running) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = null)
                 Spacer(Modifier.width(6.dp))
-                Text(if (s.running) "השהה" else "התחל")
+                Text(if (s.running) "השהה" else if (!isFocus && idle) "התחל הפסקה" else "התחל")
             }
-            OutlinedButton(onClick = vm::resetTimer, modifier = Modifier.height(56.dp)) {
-                Icon(Icons.Filled.Replay, contentDescription = "איפוס")
+            if (!idle) {
+                OutlinedButton(onClick = vm::resetTimer, modifier = Modifier.height(56.dp)) {
+                    Icon(Icons.Filled.Replay, contentDescription = "איפוס")
+                }
             }
             OutlinedButton(onClick = vm::skipPhase, modifier = Modifier.height(56.dp)) {
-                Icon(Icons.Filled.SkipNext, contentDescription = "דלג")
+                if (!isFocus && idle) Text("דלג על ההפסקה")
+                else Icon(Icons.Filled.SkipNext, contentDescription = "דלג")
             }
         }
 
