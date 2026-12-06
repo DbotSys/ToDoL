@@ -95,10 +95,6 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
         })
     }
 
-    fun deleteSubtask(task: Task, sub: Subtask) = update(task) { t ->
-        t.copy(subtasks = t.subtasks.filterNot { it.id == sub.id })
-    }
-
     /** Completed subtasks are removed automatically 3 days after being completed. */
     fun cleanupSubtasks() {
         val limit = System.currentTimeMillis() - 3L * 24 * 3600 * 1000
