@@ -198,6 +198,7 @@ fun TasksScreen(vm: TodoViewModel) {
                     onTogglePin = { vm.togglePin(task) },
                     onAddSub = { vm.addSubtask(task, it) },
                     onToggleSub = { vm.toggleSubtask(task, it) },
+                    onDeleteSub = { vm.deleteSubtask(task, it) },
                 )
             }
             if (filter == Filter.DONE && visible.isNotEmpty()) {
@@ -327,6 +328,7 @@ private fun TaskCard(
     onTogglePin: () -> Unit,
     onAddSub: (String) -> Unit,
     onToggleSub: (Subtask) -> Unit,
+    onDeleteSub: (Subtask) -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     var expanded by rememberSaveable(task.id) { mutableStateOf(false) }
@@ -440,7 +442,7 @@ private fun TaskCard(
                 }
             }
         }
-        if (expanded) SubtasksSection(task, onAddSub, onToggleSub)
+        if (expanded) SubtasksSection(task, onAddSub, onToggleSub, onDeleteSub)
         }
     }
 }
@@ -450,6 +452,7 @@ private fun SubtasksSection(
     task: Task,
     onAdd: (String) -> Unit,
     onToggle: (Subtask) -> Unit,
+    onDelete: (Subtask) -> Unit,
 ) {
     var doneOpen by rememberSaveable(task.id) { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
@@ -495,7 +498,7 @@ private fun SubtasksSection(
                 },
         )
 
-        open.forEach { SubtaskRow(it, onToggle) }
+        open.forEach { SubtaskRow(it, onToggle, onDelete = null) }
 
         if (done.isNotEmpty()) {
             Row(
@@ -515,7 +518,7 @@ private fun SubtasksSection(
                 )
             }
             if (doneOpen) {
-                done.forEach { SubtaskRow(it, onToggle) }
+                done.forEach { SubtaskRow(it, onToggle, onDelete) }
                 Text(
                     "תת משימות שהושלמו נמחקות אוטומטית אחרי 3 ימים.",
                     style = MaterialTheme.typography.bodySmall,
@@ -527,7 +530,8 @@ private fun SubtasksSection(
 }
 
 @Composable
-private fun SubtaskRow(sub: Subtask, onToggle: (Subtask) -> Unit) {
+/** [onDelete] is only offered for completed subtasks. */
+private fun SubtaskRow(sub: Subtask, onToggle: (Subtask) -> Unit, onDelete: ((Subtask) -> Unit)?) {
     // The circle stays level with the first line of text, even when the title wraps
     Row(verticalAlignment = Alignment.Top) {
         IconButton(onClick = { onToggle(sub) }, modifier = Modifier.size(40.dp)) {
@@ -544,6 +548,14 @@ private fun SubtaskRow(sub: Subtask, onToggle: (Subtask) -> Unit) {
             textDecoration = if (sub.done) TextDecoration.LineThrough else null,
             color = if (sub.done) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f) else MaterialTheme.colorScheme.onSurface,
         )
+        if (sub.done && onDelete != null) {
+            IconButton(onClick = { onDelete(sub) }, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    Icons.Filled.Delete, contentDescription = "מחק תת משימה",
+                    tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(22.dp),
+                )
+            }
+        }
     }
 }
 
