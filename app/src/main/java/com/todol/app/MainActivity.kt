@@ -10,6 +10,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -71,6 +75,7 @@ private val TABS = listOf(
     Tab("סטטיסטיקה", Icons.Filled.BarChart),
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ToDoApp(vm: TodoViewModel = viewModel()) {
     val context = LocalContext.current
@@ -84,9 +89,11 @@ fun ToDoApp(vm: TodoViewModel = viewModel()) {
     }
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val keyboardOpen = WindowInsets.isImeVisible
     Scaffold(
+        modifier = Modifier.imePadding(),
         bottomBar = {
-            NavigationBar {
+            if (!keyboardOpen) NavigationBar {
                 TABS.forEachIndexed { i, t ->
                     NavigationBarItem(
                         selected = tab == i,

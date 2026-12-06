@@ -1,10 +1,11 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 
 package com.todol.app.ui
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -75,11 +78,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -99,6 +104,8 @@ import com.todol.app.startOfDay
 import com.todol.app.toLocalDate
 import com.todol.app.toLocalDateTime
 import com.todol.app.withTime
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.util.Calendar
 
@@ -450,6 +457,8 @@ private fun SubtasksSection(
 ) {
     var doneOpen by rememberSaveable(task.id) { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
+    val bringIntoView = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
     val open = task.subtasks.filter { !it.done }
     val done = task.subtasks.filter { it.done }.sortedByDescending { it.completedAt ?: 0L }
     val addNow = {
@@ -463,8 +472,6 @@ private fun SubtasksSection(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        open.forEach { SubtaskRow(it, onToggle, onDelete) }
-
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
@@ -478,8 +485,21 @@ private fun SubtasksSection(
                 }
             },
             shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 4.dp)
+                .bringIntoViewRequester(bringIntoView)
+                .onFocusChanged { state ->
+                    if (state.isFocused) {
+                        scope.launch {
+                            delay(350) // wait for the keyboard to finish opening
+                            bringIntoView.bringIntoView()
+                        }
+                    }
+                },
         )
+
+        open.forEach { SubtaskRow(it, onToggle, onDelete) }
 
         if (done.isNotEmpty()) {
             Row(
