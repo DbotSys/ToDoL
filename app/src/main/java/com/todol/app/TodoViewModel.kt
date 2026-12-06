@@ -3,12 +3,16 @@ package com.todol.app
 import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.todol.app.data.CalendarRepository
+import com.todol.app.data.ExamEvent
 import com.todol.app.data.Task
 import com.todol.app.data.TaskRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,9 +20,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 enum class FocusMode { FOCUS, BREAK }
+
+enum class ExamStatus { LOADING, LIVE, OFFLINE }
 
 data class FocusState(
     val mode: FocusMode = FocusMode.FOCUS,
@@ -63,6 +70,34 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearDone() {
         commit(_tasks.value.filterNot { it.done })
+    }
+
+    // ---------- Exam calendar (read-only) ----------
+
+    private val calendarRepo = CalendarRepository(app)
+    private val _exams = MutableStateFlow(calendarRepo.cachedOrSnapshot())
+    val exams: StateFlow<List<ExamEvent>> = _exams.asStateFlow()
+    var examStatus by mutableStateOf(ExamStatus.LOADING)
+        private set
+    var examUpdatedAt by mutableLongStateOf(calendarRepo.lastUpdated)
+        private set
+
+    init {
+        refreshExams()
+    }
+
+    fun refreshExams() {
+        examStatus = ExamStatus.LOADING
+        viewModelScope.launch {
+            val fresh = withContext(Dispatchers.IO) { calendarRepo.fetch() }
+            if (fresh != null) {
+                _exams.value = fresh
+                examUpdatedAt = System.currentTimeMillis()
+                examStatus = ExamStatus.LIVE
+            } else {
+                examStatus = ExamStatus.OFFLINE
+            }
+        }
     }
 
     // ---------- Focus (Pomodoro) timer ----------

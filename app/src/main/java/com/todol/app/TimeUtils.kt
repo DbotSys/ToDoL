@@ -51,3 +51,6 @@ fun formatMinutes(min: Int): String = when {
     min % 60 == 0 -> "${min / 60} ש׳"
     else -> "${min / 60} ש׳ ${min % 60} דק׳"
 }
+
+fun withTime(millis: Long, hour: Int, minute: Int): Long =
+    millis.toLocalDateTime().toLocalDate().atTime(hour, minute).toMillis()

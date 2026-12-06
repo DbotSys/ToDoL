@@ -26,10 +26,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Flag
@@ -42,7 +49,10 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -65,6 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,6 +88,8 @@ import com.todol.app.formatDue
 import com.todol.app.formatMinutes
 import com.todol.app.startOfDay
 import com.todol.app.toLocalDate
+import com.todol.app.toLocalDateTime
+import com.todol.app.withTime
 import java.time.LocalDate
 import java.util.Calendar
 
@@ -103,6 +116,8 @@ fun TasksScreen(vm: TodoViewModel) {
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     var editing by remember { mutableStateOf<Task?>(null) }
     var creating by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<Task?>(null) }
+    var quick by remember { mutableStateOf("") }
     val visible = remember(tasks, filter) { filterTasks(tasks, filter) }
 
     Box(Modifier.fillMaxSize()) {
@@ -111,6 +126,38 @@ fun TasksScreen(vm: TodoViewModel) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item { TodayHeader(tasks) }
+            item {
+                val addQuick = {
+                    if (quick.isNotBlank()) {
+                        vm.save(
+                            Task(
+                                title = quick.trim(),
+                                dueAt = when (filter) {
+                                    Filter.TODAY -> dueOn(LocalDate.now(), null)
+                                    Filter.UPCOMING -> dueOn(LocalDate.now().plusDays(1), null)
+                                    else -> null
+                                },
+                            )
+                        )
+                        quick = ""
+                    }
+                }
+                OutlinedTextField(
+                    value = quick,
+                    onValueChange = { quick = it },
+                    placeholder = { Text("הוסף משימה מהירה…") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { addQuick() }),
+                    trailingIcon = {
+                        IconButton(onClick = { addQuick() }, enabled = quick.isNotBlank()) {
+                            Icon(Icons.Filled.ArrowUpward, contentDescription = "הוסף")
+                        }
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Filter.entries.forEach { f ->
@@ -126,7 +173,12 @@ fun TasksScreen(vm: TodoViewModel) {
                 item { EmptyState(filter) }
             }
             items(visible, key = { it.id }) { task ->
-                TaskCard(task, onToggle = { vm.toggleDone(task) }, onClick = { editing = task })
+                TaskCard(
+                    task,
+                    onToggle = { vm.toggleDone(task) },
+                    onEdit = { editing = task },
+                    onDelete = { deleting = task },
+                )
             }
             if (filter == Filter.DONE && visible.isNotEmpty()) {
                 item {
@@ -141,6 +193,20 @@ fun TasksScreen(vm: TodoViewModel) {
             icon = { Icon(Icons.Filled.Add, contentDescription = null) },
             text = { Text("משימה חדשה") },
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+        )
+    }
+
+    deleting?.let { task ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("למחוק את המשימה?") },
+            text = { Text("\"${task.title}\" תימחק לצמיתות.") },
+            confirmButton = {
+                TextButton(onClick = { vm.delete(task); deleting = null }) {
+                    Text("מחק", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("ביטול") } },
         )
     }
 
@@ -163,7 +229,7 @@ fun TasksScreen(vm: TodoViewModel) {
             defaultDue = null,
             onDismiss = { editing = null },
             onSave = { vm.save(it); editing = null },
-            onDelete = { vm.delete(task); editing = null },
+            onDelete = { editing = null; deleting = task },
         )
     }
 }
@@ -233,19 +299,20 @@ private fun EmptyState(filter: Filter) {
 }
 
 @Composable
-private fun TaskCard(task: Task, onToggle: () -> Unit, onClick: () -> Unit) {
+private fun TaskCard(task: Task, onToggle: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
     val due = task.dueAt
     val overdue = !task.done && due != null && due < System.currentTimeMillis()
     val faded = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
 
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+    Card(onClick = onEdit, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.height(IntrinsicSize.Min)) {
             Box(
                 Modifier.width(6.dp).fillMaxHeight()
                     .background(if (task.done) Color.Transparent else priorityColor(task.priority))
             )
             Row(
-                Modifier.padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                Modifier.padding(start = 4.dp, end = 0.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Checkbox(checked = task.done, onCheckedChange = { onToggle() })
@@ -283,6 +350,32 @@ private fun TaskCard(task: Task, onToggle: () -> Unit, onClick: () -> Unit) {
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp),
                     )
+                }
+                Box {
+                    IconButton(onClick = { menu = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "אפשרויות")
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("עריכה") },
+                            leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                            onClick = { menu = false; onEdit() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (task.done) "החזר לפעילות" else "הושלם") },
+                            leadingIcon = {
+                                Icon(if (task.done) Icons.Filled.Undo else Icons.Filled.CheckCircle, contentDescription = null)
+                            },
+                            onClick = { menu = false; onToggle() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("מחיקה", color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            },
+                            onClick = { menu = false; onDelete() },
+                        )
+                    }
                 }
             }
         }
@@ -372,6 +465,18 @@ private fun TaskEditorDialog(
                     label = { Text(dueAt?.let { "📅 " + formatDue(it) + " · שנה" } ?: "בחר תאריך ושעה") },
                     leadingIcon = { Icon(Icons.Filled.Event, contentDescription = null) },
                 )
+                if (dueAt != null) {
+                    val t = dueAt!!.toLocalDateTime()
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("בוקר" to 9, "צהריים" to 12, "אחה״צ" to 16, "ערב" to 20).forEach { (name, h) ->
+                            FilterChip(
+                                selected = t.hour == h && t.minute == 0,
+                                onClick = { dueAt = withTime(dueAt!!, h, 0) },
+                                label = { Text("$name ${"%02d".format(h)}:00") },
+                            )
+                        }
+                    }
+                }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -406,6 +511,11 @@ private fun TaskEditorDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(15, 30, 45, 60, 90, 120).forEach { m ->
+                        SuggestionChip(onClick = { estimate = m.toString() }, label = { Text(formatMinutes(m)) })
+                    }
+                }
 
                 OutlinedTextField(
                     value = category, onValueChange = { category = it },
