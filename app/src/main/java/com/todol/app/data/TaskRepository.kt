@@ -5,6 +5,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 
+data class StatResets(val done: Long = 0L, val streak: Long = 0L, val week: Long = 0L)
+
 /** Stores tasks as JSON in SharedPreferences: small, fast and needs no extra libraries. */
 class TaskRepository(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("todo_store", Context.MODE_PRIVATE)
@@ -39,6 +41,25 @@ class TaskRepository(context: Context) {
     var focusSeconds: Int
         get() = prefs.getInt("focus_sec", prefs.getInt("focus_len", 25) * 60)
         set(v) = prefs.edit().putInt("focus_sec", v).apply()
+    /** Each completion-based stat only counts tasks completed after its reset moment. */
+    fun loadResets() = StatResets(
+        done = prefs.getLong("reset_done", 0L),
+        streak = prefs.getLong("reset_streak", 0L),
+        week = prefs.getLong("reset_week", 0L),
+    )
+
+    fun saveResets(r: StatResets) {
+        prefs.edit().putLong("reset_done", r.done).putLong("reset_streak", r.streak).putLong("reset_week", r.week).apply()
+    }
+
+    fun clearFocusMinutes(day: LocalDate) = prefs.edit().remove("focus_min_$day").apply()
+    fun clearFocusSessions(day: LocalDate) = prefs.edit().remove("focus_ses_$day").apply()
+    fun clearAllFocus() {
+        val editor = prefs.edit()
+        prefs.all.keys.filter { it.startsWith("focus_min_") || it.startsWith("focus_ses_") }.forEach { editor.remove(it) }
+        editor.apply()
+    }
+
     var breakLength: Int
         get() = prefs.getInt("break_len", 5)
         set(v) = prefs.edit().putInt("break_len", v).apply()

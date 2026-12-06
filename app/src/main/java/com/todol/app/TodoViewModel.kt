@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.todol.app.data.CalendarRepository
 import com.todol.app.data.ExamEvent
+import com.todol.app.data.StatResets
 import com.todol.app.data.Task
 import com.todol.app.data.TaskRepository
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,11 @@ import java.time.LocalDate
 enum class FocusMode { FOCUS, BREAK }
 
 enum class ExamStatus { LOADING, LIVE, OFFLINE }
+
+enum class StatKey(val label: String) {
+    DONE_TODAY("הושלמו היום"), STREAK("רצף ימים"), FOCUS_MIN("דקות פוקוס היום"),
+    SESSIONS("סשנים היום"), WEEK("גרף 7 הימים"), ALL("כל הסטטיסטיקות")
+}
 
 data class FocusState(
     val mode: FocusMode = FocusMode.FOCUS,
@@ -113,6 +119,30 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     private var timerJob: Job? = null
+
+    var resets by mutableStateOf(repo.loadResets())
+        private set
+
+    /** Zeroes one statistic (or all of them). The tasks themselves are kept. */
+    fun resetStat(stat: StatKey) {
+        val now = System.currentTimeMillis()
+        val today = LocalDate.now()
+        resets = when (stat) {
+            StatKey.DONE_TODAY -> resets.copy(done = now)
+            StatKey.STREAK -> resets.copy(streak = now)
+            StatKey.WEEK -> resets.copy(week = now)
+            StatKey.ALL -> StatResets(now, now, now)
+            else -> resets
+        }
+        repo.saveResets(resets)
+        when (stat) {
+            StatKey.FOCUS_MIN -> repo.clearFocusMinutes(today)
+            StatKey.SESSIONS -> repo.clearFocusSessions(today)
+            StatKey.ALL -> repo.clearAllFocus()
+            else -> {}
+        }
+        refreshFocusStats()
+    }
 
     fun refreshFocusStats() {
         focusMinutesToday = repo.focusMinutes(LocalDate.now())
