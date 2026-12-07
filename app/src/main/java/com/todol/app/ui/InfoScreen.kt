@@ -131,6 +131,17 @@ internal fun Context.findActivity(): FragmentActivity? {
 
 @Composable
 fun InfoScreen(vm: TodoViewModel) {
+    LockGate(vm, title = "המידע נעול", message = "אמת זהות עם טביעת אצבע או קוד המכשיר כדי להציג את הסיסמאות שלך.") {
+        VaultContent(vm)
+    }
+}
+
+/**
+ * Fingerprint / device-PIN gate shared by the Info and Account tabs. One unlock opens both,
+ * and both lock again after the app has been in the background for a minute.
+ */
+@Composable
+internal fun LockGate(vm: TodoViewModel, title: String, message: String, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val lockAvailable = remember { VaultAuth.isAvailable(context) }
@@ -150,6 +161,8 @@ fun InfoScreen(vm: TodoViewModel) {
 
     if (locked) {
         LockedView(
+            title = title,
+            message = message,
             onUnlock = {
                 if (activity != null && lockAvailable) {
                     VaultAuth.prompt(activity, onSuccess = { vm.unlockVault() }, onFail = {})
@@ -159,12 +172,12 @@ fun InfoScreen(vm: TodoViewModel) {
             },
         )
     } else {
-        VaultContent(vm)
+        content()
     }
 }
 
 @Composable
-private fun LockedView(onUnlock: () -> Unit) {
+private fun LockedView(title: String, message: String, onUnlock: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -175,10 +188,10 @@ private fun LockedView(onUnlock: () -> Unit) {
             modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary,
         )
         Spacer(Modifier.height(16.dp))
-        Text("המידע נעול", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         Text(
-            "אמת זהות עם טביעת אצבע או קוד המכשיר כדי להציג את הסיסמאות שלך.",
+            message,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.outline,
             textAlign = TextAlign.Center,

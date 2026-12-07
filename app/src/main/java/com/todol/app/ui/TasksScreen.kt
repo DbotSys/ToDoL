@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.HourglassEmpty
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
@@ -133,6 +134,7 @@ fun TasksScreen(vm: TodoViewModel) {
     var editing by remember { mutableStateOf<Task?>(null) }
     var creating by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Task?>(null) }
+    var moving by remember { mutableStateOf<Task?>(null) }
     var quick by remember { mutableStateOf("") }
     val visible = remember(tasks, filter) { filterTasks(tasks, filter) }
     LaunchedEffect(Unit) { vm.cleanupSubtasks() }
@@ -195,6 +197,7 @@ fun TasksScreen(vm: TodoViewModel) {
                     onToggle = { vm.toggleDone(task) },
                     onEdit = { editing = task },
                     onDelete = { deleting = task },
+                    onMoveToInfo = { moving = task },
                     onTogglePin = { vm.togglePin(task) },
                     onAddSub = { vm.addSubtask(task, it) },
                     onToggleSub = { vm.toggleSubtask(task, it) },
@@ -213,6 +216,23 @@ fun TasksScreen(vm: TodoViewModel) {
             icon = { Icon(Icons.Filled.Add, contentDescription = null) },
             text = { Text("משימה חדשה") },
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+        )
+    }
+
+    moving?.let { task ->
+        AlertDialog(
+            onDismissRequest = { moving = null },
+            title = { Text("להעביר למידע?") },
+            text = {
+                Text(
+                    "\"${task.title}\" תימחק מרשימת המשימות ותישמר בטאב מידע כהערה, " +
+                        "עם ההערות, תתי-המשימות והמועד שלה. התזכורת שלה תתבטל.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.moveTaskToInfo(task); moving = null }) { Text("העבר") }
+            },
+            dismissButton = { TextButton(onClick = { moving = null }) { Text("ביטול") } },
         )
     }
 
@@ -324,6 +344,7 @@ private fun TaskCard(
     onToggle: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onMoveToInfo: () -> Unit,
     onTogglePin: () -> Unit,
     onAddSub: (String) -> Unit,
     onToggleSub: (Subtask) -> Unit,
@@ -428,6 +449,11 @@ private fun TaskCard(
                                 Icon(if (task.done) Icons.Filled.Undo else Icons.Filled.CheckCircle, contentDescription = null)
                             },
                             onClick = { menu = false; onToggle() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("העבר למידע") },
+                            leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                            onClick = { menu = false; onMoveToInfo() },
                         )
                         DropdownMenuItem(
                             text = { Text("מחיקה", color = MaterialTheme.colorScheme.error) },

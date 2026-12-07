@@ -42,6 +42,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.todol.app.ui.AccountScreen
+import com.todol.app.ui.AccountTab
 import com.todol.app.ui.ExamsScreen
 import com.todol.app.ui.FocusScreen
 import com.todol.app.ui.InfoScreen
@@ -138,7 +139,7 @@ private fun MainScaffold(vm: TodoViewModel) {
                 1 -> FocusScreen(vm)
                 2 -> ExamsScreen(vm)
                 3 -> InfoScreen(vm)
-                else -> AccountScreen(vm, firstRun = false, onClose = { tab = 0 })
+                else -> AccountTab(vm, onClose = { tab = 0 })
             }
         }
     }

@@ -17,6 +17,7 @@ import com.todol.app.data.Task
 import com.todol.app.data.TaskRepository
 import com.todol.app.data.VaultEntry
 import com.todol.app.data.VaultRepository
+import com.todol.app.data.VaultType
 import com.todol.app.sync.AccountStore
 import com.todol.app.sync.BackupFile
 import com.todol.app.sync.HttpTransport
@@ -38,6 +39,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 enum class FocusMode { FOCUS, BREAK }
 
@@ -184,6 +186,28 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleEntryPin(entry: VaultEntry) = saveEntry(entry.copy(pinned = !entry.pinned))
 
     fun deleteEntry(entry: VaultEntry) = commitVault(_vault.value.filterNot { it.id == entry.id })
+
+    /** Turns a task into a note in the Info tab (title, notes, subtasks and due date) and removes it from the task list. */
+    fun moveTaskToInfo(task: Task) {
+        val t = _tasks.value.firstOrNull { it.id == task.id } ?: return
+        val notes = buildString {
+            if (t.notes.isNotBlank()) append(t.notes.trim())
+            if (t.subtasks.isNotEmpty()) {
+                if (isNotEmpty()) append("\n\n")
+                append(t.subtasks.joinToString("\n") { (if (it.done) "☑ " else "☐ ") + it.title })
+            }
+            t.dueAt?.let {
+                if (isNotEmpty()) append("\n\n")
+                append("מועד: ").append(it.toLocalDateTime().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")))
+            }
+        }
+        val now = System.currentTimeMillis()
+        var id = now
+        while (_vault.value.any { it.id == id }) id++
+        // Saved in the vault first, so nothing is lost if the app is closed in between
+        saveEntry(VaultEntry(id = id, type = VaultType.NOTE, title = t.title, notes = notes, pinned = t.pinned, createdAt = now, updatedAt = now))
+        delete(t)
+    }
 
     /** The vault is locked on a fresh start and after the app has been in the background for a minute. */
     var vaultLocked by mutableStateOf(true)
@@ -420,7 +444,7 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Removes the cloud copy and signs out. What is on this phone stays. */
+    /** Removes the cloud copy, signs out and empties this phone too: with the account gone, the data goes with it. */
     fun deleteCloudAccount() {
         if (accountBusy || !isSignedIn()) return
         accountBusy = true
@@ -431,7 +455,9 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
                     val outcome = withContext(Dispatchers.IO) { engine.deleteAccount() }
                     if (outcome is Outcome.Done) {
                         applyOutcome(outcome)
-                        accountMessage = AccountMessage("החשבון נמחק מהענן. המידע נשאר בטלפון.", error = false)
+                        wipeLocalData()
+                        syncStatus = SyncStatus.IDLE
+                        accountMessage = AccountMessage("החשבון והמידע נמחקו, גם מהענן וגם מהטלפון.", error = false)
                     } else {
                         accountMessage = AccountMessage(describe(outcome), error = true)
                     }
@@ -508,19 +534,42 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Signs out of this phone only; the cloud copy is untouched. [wipeLocal] also empties the app on this phone. */
-    fun signOut(wipeLocal: Boolean) {
+    /**
+     * Signs out and empties this phone; the cloud copy is untouched and comes back on the next sign-in.
+     * Because the cloud then holds the only copy, the latest changes are uploaded first, and if that fails
+     * nothing is deleted.
+     */
+    fun signOut() {
+        if (accountBusy || !isSignedIn()) return
+        accountBusy = true
+        accountMessage = null
         viewModelScope.launch {
             withContext(NonCancellable) {
                 netLock.withLock {
                     syncJob?.cancel()
-                    accountStore.clear()
-                    if (wipeLocal) wipeLocalData()
-                    account = readAccount()
-                    syncStatus = SyncStatus.IDLE
-                    accountMessage = null
+                    var safe = !hasUnsyncedChanges()
+                    if (!safe) {
+                        val outcome = withContext(Dispatchers.IO) { engine.sync(snapshot()) }
+                        if (outcome is Outcome.Done) {
+                            applyOutcome(outcome)
+                            safe = !hasUnsyncedChanges()
+                        } else {
+                            accountMessage = AccountMessage(
+                                "לא הצלחתי לשמור את השינויים האחרונים בענן, אז לא התנתקתי ולא מחקתי כלום. בדוק חיבור לאינטרנט ונסה שוב.",
+                                error = true,
+                            )
+                        }
+                    }
+                    if (safe) {
+                        accountStore.clear()
+                        wipeLocalData()
+                        account = readAccount()
+                        syncStatus = SyncStatus.IDLE
+                        accountMessage = AccountMessage("התנתקת והמידע נמחק מהטלפון. הוא שמור בענן.", error = false)
+                    }
                 }
             }
+            accountBusy = false
         }
     }
 

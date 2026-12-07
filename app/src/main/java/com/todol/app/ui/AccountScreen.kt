@@ -1,6 +1,5 @@
 package com.todol.app.ui
 
-import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -55,7 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -64,9 +62,16 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.todol.app.SyncStatus
 import com.todol.app.TodoViewModel
-import com.todol.app.VaultAuth
 import com.todol.app.sync.PasswordRules
 import java.time.LocalDate
+
+/** The account tab: locked behind fingerprint / device PIN, exactly like the Info tab. */
+@Composable
+fun AccountTab(vm: TodoViewModel, onClose: () -> Unit) {
+    LockGate(vm, title = "החשבון נעול", message = "אמת זהות עם טביעת אצבע או קוד המכשיר כדי לגשת לחשבון ולגיבוי.") {
+        AccountScreen(vm, firstRun = false, onClose = onClose)
+    }
+}
 
 /**
  * Create an account / sign in, and manage the signed-in account.
@@ -385,12 +390,11 @@ private fun BackupCard(vm: TodoViewModel) {
 
 @Composable
 private fun SignedIn(vm: TodoViewModel) {
-    val context = LocalContext.current
     val account = vm.account
     var changePassword by remember { mutableStateOf(false) }
     var signOut by remember { mutableStateOf(false) }
-    var wipe by remember { mutableStateOf(false) }
     var deleteCloud by remember { mutableStateOf(false) }
+    val busy = vm.accountBusy
 
     val status = when (vm.syncStatus) {
         SyncStatus.SYNCING -> "מסנכרן…"
@@ -416,119 +420,148 @@ private fun SignedIn(vm: TodoViewModel) {
         }
     }
     Text(
-        "כל שינוי נשמר בענן אוטומטית. המידע מוצפן בטלפון, והשרת רואה רק טקסט מוצפן.",
+        "כל שינוי נשמר בענן אוטומטית. המידע מוצפן בטלפון, והשרת רואה רק טקסט מוצפן. " +
+            "התנתקות או מחיקת החשבון מוחקות את המידע גם מהטלפון הזה.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline,
     )
-    Button(onClick = { vm.syncNow() }, enabled = vm.syncStatus != SyncStatus.SYNCING, modifier = Modifier.fillMaxWidth()) {
+    Button(onClick = { vm.syncNow() }, enabled = vm.syncStatus != SyncStatus.SYNCING && !busy, modifier = Modifier.fillMaxWidth()) {
         Icon(Icons.Filled.Sync, contentDescription = null)
         Spacer(Modifier.width(8.dp))
         Text("סנכרן עכשיו")
     }
-    OutlinedButton(
-        onClick = { requireDeviceAuth(context) { changePassword = true } },
-        modifier = Modifier.fillMaxWidth(),
-    ) { Text("שנה סיסמה") }
-    OutlinedButton(onClick = { signOut = true }, modifier = Modifier.fillMaxWidth()) { Text("התנתק") }
-    TextButton(
-        onClick = { requireDeviceAuth(context) { deleteCloud = true } },
-        modifier = Modifier.fillMaxWidth(),
-    ) { Text("מחק את החשבון מהענן", color = MaterialTheme.colorScheme.error) }
+    OutlinedButton(onClick = { changePassword = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("שנה סיסמה") }
+    OutlinedButton(onClick = { signOut = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("התנתק") }
+    TextButton(onClick = { deleteCloud = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+        Text("מחק את החשבון", color = MaterialTheme.colorScheme.error)
+    }
+    if (busy) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            Text("רגע…", style = MaterialTheme.typography.bodySmall)
+        }
+    }
 
-    if (changePassword) ChangePasswordDialog(vm, onDone = { changePassword = false })
+    // Change password: 2 steps
+    if (changePassword) ChangePasswordFlow(vm, onDone = { changePassword = false })
 
+    // Sign out (which also empties this phone): 2 steps
     if (signOut) {
-        AlertDialog(
-            onDismissRequest = { signOut = false },
-            title = { Text("התנתקות") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("המידע נשאר שמור בענן, ותוכל להתחבר אליו שוב. מה לעשות עם המידע שבטלפון הזה?")
-                    TextButton(onClick = { signOut = false; wipe = true }) {
-                        Text("התנתק ומחק את המידע מהטלפון", color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { signOut = false; vm.signOut(wipeLocal = false) }) { Text("התנתק והשאר בטלפון") } },
-            dismissButton = { TextButton(onClick = { signOut = false }) { Text("ביטול") } },
+        StepsConfirm(
+            what = "התנתקות",
+            messages = listOf(
+                "בטוח שאתה רוצה להתנתק?",
+                "ההתנתקות מוחקת את כל המידע מהטלפון הזה: משימות, סיסמאות והגדרות. " +
+                    "הוא נשאר שמור בענן, ותקבל אותו בחזרה כשתתחבר שוב עם אותו משתמש וסיסמה.",
+            ),
+            typeWord = false,
+            confirmLabel = "התנתק ומחק מהטלפון",
+            onConfirm = { signOut = false; vm.signOut() },
+            onCancel = { signOut = false },
         )
     }
-    if (wipe) {
-        ThreeStepConfirm(
-            what = "מחיקת כל המידע מהטלפון הזה",
-            warning = "כל המשימות, הסיסמאות והסטטיסטיקות יימחקו מהטלפון (הם נשארים בענן). ללא חיבור לענן אי אפשר לשחזר אותם.",
-            confirmLabel = "מחק מהטלפון",
-            onConfirm = { wipe = false; vm.signOut(wipeLocal = true) },
-            onCancel = { wipe = false },
-        )
-    }
+
+    // Delete the account (cloud and this phone): 3 steps
     if (deleteCloud) {
-        ThreeStepConfirm(
-            what = "מחיקת החשבון מהענן",
-            warning = "הגיבוי בענן יימחק לצמיתות ואי אפשר לשחזר אותו. המידע שבטלפון הזה יישאר.",
-            confirmLabel = "מחק מהענן",
+        StepsConfirm(
+            what = "מחיקת החשבון",
+            messages = listOf(
+                "בטוח שאתה רוצה למחוק את החשבון?",
+                "הגיבוי בענן יימחק לצמיתות, וכל המידע שבטלפון הזה יימחק איתו: משימות, סיסמאות והגדרות. אי אפשר לשחזר את זה.",
+            ),
+            typeWord = true,
+            confirmLabel = "מחק הכל",
             onConfirm = { deleteCloud = false; vm.deleteCloudAccount() },
             onCancel = { deleteCloud = false },
         )
     }
 }
 
+/** Two steps: pick the new password, then confirm. */
 @Composable
-private fun ChangePasswordDialog(vm: TodoViewModel, onDone: () -> Unit) {
+private fun ChangePasswordFlow(vm: TodoViewModel, onDone: () -> Unit) {
+    var step by remember { mutableIntStateOf(1) }
     var pw by remember { mutableStateOf("") }
     var again by remember { mutableStateOf("") }
     val problem = if (pw.isNotEmpty()) PasswordRules.problem(pw, vm.account.username) else null
-    AlertDialog(
-        onDismissRequest = onDone,
-        title = { Text("שינוי סיסמה") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = pw, onValueChange = { pw = it }, label = { Text("סיסמה חדשה") }, singleLine = true,
-                    isError = problem != null, supportingText = problem?.let { p -> ({ Text(p) }) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Password),
+
+    if (step == 1) {
+        AlertDialog(
+            onDismissRequest = onDone,
+            title = { Text("שינוי סיסמה – שלב 1 מתוך 2") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = pw, onValueChange = { pw = it }, label = { Text("סיסמה חדשה") }, singleLine = true,
+                        isError = problem != null, supportingText = problem?.let { p -> ({ Text(p) }) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Password),
+                    )
+                    OutlinedTextField(
+                        value = again, onValueChange = { again = it }, label = { Text("אימות") }, singleLine = true,
+                        isError = again.isNotEmpty() && again != pw,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Password),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = pw.isNotEmpty() && problem == null && pw == again, onClick = { step = 2 }) { Text("המשך") }
+            },
+            dismissButton = { TextButton(onClick = onDone) { Text("ביטול") } },
+        )
+    } else {
+        AlertDialog(
+            onDismissRequest = onDone,
+            title = { Text("שינוי סיסמה – שלב 2 מתוך 2") },
+            text = {
+                Text(
+                    "בשאר המכשירים תצטרך להתחבר מחדש עם הסיסמה החדשה. " +
+                        "אם תשכח אותה, אי אפשר לשחזר את המידע שבענן. לשנות את הסיסמה?",
                 )
-                OutlinedTextField(
-                    value = again, onValueChange = { again = it }, label = { Text("אימות") }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Password),
-                )
-                Text("בשאר המכשירים תצטרך להתחבר מחדש עם הסיסמה החדשה.", style = MaterialTheme.typography.bodySmall)
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = pw.isNotEmpty() && problem == null && pw == again,
-                onClick = { vm.changePassword(pw); onDone() },
-            ) { Text("שנה") }
-        },
-        dismissButton = { TextButton(onClick = onDone) { Text("ביטול") } },
-    )
+            },
+            confirmButton = { TextButton(onClick = { vm.changePassword(pw); onDone() }) { Text("שנה סיסמה") } },
+            dismissButton = { TextButton(onClick = onDone) { Text("ביטול") } },
+        )
+    }
 }
 
-/** Three confirmations in a row, the last one asking to type the word "מחק". */
+/**
+ * A row of confirmation dialogs, one per message. With [typeWord] there is one more at the end
+ * that asks to type the word "מחק". The last dialog carries the red confirm button.
+ */
 @Composable
-private fun ThreeStepConfirm(what: String, warning: String, confirmLabel: String, onConfirm: () -> Unit, onCancel: () -> Unit) {
-    var step by remember { mutableIntStateOf(1) }
+private fun StepsConfirm(
+    what: String,
+    messages: List<String>,
+    typeWord: Boolean,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val total = messages.size + if (typeWord) 1 else 0
+    var step by remember { mutableIntStateOf(0) }
     var typed by remember { mutableStateOf("") }
-    when (step) {
-        1 -> AlertDialog(
+    val title = "$what – שלב ${step + 1} מתוך $total"
+
+    if (step < messages.size) {
+        val isLast = step == messages.size - 1 && !typeWord
+        AlertDialog(
             onDismissRequest = onCancel,
-            title = { Text("$what – שלב 1 מתוך 3") },
-            text = { Text("בטוח שאתה רוצה להמשיך?") },
-            confirmButton = { TextButton(onClick = { step = 2 }) { Text("המשך") } },
+            title = { Text(title) },
+            text = { Text(messages[step]) },
+            confirmButton = {
+                if (isLast) {
+                    TextButton(onClick = onConfirm) { Text(confirmLabel, color = MaterialTheme.colorScheme.error) }
+                } else {
+                    TextButton(onClick = { step += 1 }) { Text("המשך") }
+                }
+            },
             dismissButton = { TextButton(onClick = onCancel) { Text("ביטול") } },
         )
-        2 -> AlertDialog(
+    } else {
+        AlertDialog(
             onDismissRequest = onCancel,
-            title = { Text("$what – שלב 2 מתוך 3") },
-            text = { Text(warning) },
-            confirmButton = { TextButton(onClick = { step = 3 }) { Text("כן, המשך") } },
-            dismissButton = { TextButton(onClick = onCancel) { Text("ביטול") } },
-        )
-        else -> AlertDialog(
-            onDismissRequest = onCancel,
-            title = { Text("$what – שלב 3 מתוך 3") },
+            title = { Text(title) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("אישור סופי: כדי להמשיך כתוב את המילה \"מחק\".")
@@ -542,19 +575,6 @@ private fun ThreeStepConfirm(what: String, warning: String, confirmLabel: String
             },
             dismissButton = { TextButton(onClick = onCancel) { Text("ביטול") } },
         )
-    }
-}
-
-/** Asks for fingerprint / device PIN first, when the phone has one, so a stranger holding the open phone can't touch the account. */
-private fun requireDeviceAuth(context: Context, action: () -> Unit) {
-    val activity = context.findActivity()
-    if (activity != null && VaultAuth.isAvailable(context)) {
-        VaultAuth.prompt(
-            activity, onSuccess = action, onFail = {},
-            title = "אימות זהות", subtitle = "אמת זהות כדי לשנות את החשבון",
-        )
-    } else {
-        action()
     }
 }
 
