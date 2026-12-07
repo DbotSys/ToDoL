@@ -14,6 +14,8 @@ import com.todol.app.data.StatResets
 import com.todol.app.data.Subtask
 import com.todol.app.data.Task
 import com.todol.app.data.TaskRepository
+import com.todol.app.data.VaultEntry
+import com.todol.app.data.VaultRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -111,6 +113,52 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearDone() {
         commit(_tasks.value.filterNot { it.done })
+    }
+
+    // ---------- Info vault ----------
+
+    private val vaultRepo = VaultRepository(app)
+    private val _vault = MutableStateFlow(vaultRepo.load())
+    val vault: StateFlow<List<VaultEntry>> = _vault.asStateFlow()
+
+    private fun commitVault(list: List<VaultEntry>) {
+        _vault.value = list
+        vaultRepo.save(list)
+    }
+
+    fun saveEntry(entry: VaultEntry) {
+        val stamped = entry.copy(updatedAt = System.currentTimeMillis())
+        val list = _vault.value
+        commitVault(
+            if (list.any { it.id == stamped.id }) list.map { if (it.id == stamped.id) stamped else it }
+            else list + stamped
+        )
+    }
+
+    fun toggleEntryPin(entry: VaultEntry) = saveEntry(entry.copy(pinned = !entry.pinned))
+
+    fun deleteEntry(entry: VaultEntry) = commitVault(_vault.value.filterNot { it.id == entry.id })
+
+    /** The vault is locked on a fresh start and after the app has been in the background for a minute. */
+    var vaultLocked by mutableStateOf(true)
+        private set
+    private var backgroundedAt = 0L
+
+    fun unlockVault() {
+        vaultLocked = false
+    }
+
+    fun lockVault() {
+        vaultLocked = true
+    }
+
+    fun onAppBackgrounded() {
+        backgroundedAt = System.currentTimeMillis()
+    }
+
+    fun onAppForegrounded() {
+        if (backgroundedAt != 0L && System.currentTimeMillis() - backgroundedAt > 60_000) lockVault()
+        backgroundedAt = 0L
     }
 
     // ---------- Exam calendar (read-only) ----------

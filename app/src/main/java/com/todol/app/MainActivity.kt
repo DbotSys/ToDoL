@@ -4,7 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.activity.viewModels
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Icon
@@ -38,18 +39,33 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.todol.app.ui.ExamsScreen
 import com.todol.app.ui.FocusScreen
+import com.todol.app.ui.InfoScreen
 import com.todol.app.ui.StatsScreen
 import com.todol.app.ui.TasksScreen
 import com.todol.app.ui.ToDoTheme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+    private val vm: TodoViewModel by viewModels()
+
     /** Opening the app silences a ringing timer. */
     override fun onResume() {
         super.onResume()
         AlarmService.stop(this)
+    }
+
+    // The info vault locks itself after the app has been away for a minute
+    override fun onStart() {
+        super.onStart()
+        vm.onAppForegrounded()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        vm.onAppBackgrounded()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,7 +75,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             ToDoTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    ToDoApp()
+                    ToDoApp(vm)
                 }
             }
         }
@@ -72,6 +88,7 @@ private val TABS = listOf(
     Tab("משימות", Icons.Filled.TaskAlt),
     Tab("פוקוס", Icons.Filled.Timer),
     Tab("מבחנים", Icons.Filled.CalendarMonth),
+    Tab("מידע", Icons.Filled.Lock),
     Tab("סטטיסטיקה", Icons.Filled.BarChart),
 )
 
@@ -110,6 +127,7 @@ fun ToDoApp(vm: TodoViewModel = viewModel()) {
                 0 -> TasksScreen(vm)
                 1 -> FocusScreen(vm)
                 2 -> ExamsScreen(vm)
+                3 -> InfoScreen(vm)
                 else -> StatsScreen(vm)
             }
         }
