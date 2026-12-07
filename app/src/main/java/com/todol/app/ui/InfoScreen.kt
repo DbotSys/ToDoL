@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Visibility
@@ -217,6 +218,7 @@ private fun VaultContent(vm: TodoViewModel) {
     var creating by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<VaultEntry?>(null) }
     var deleting by remember { mutableStateOf<VaultEntry?>(null) }
+    var returning by remember { mutableStateOf<VaultEntry?>(null) }
 
     val visible = remember(entries, query, typeFilter) {
         val q = query.trim().lowercase()
@@ -299,6 +301,7 @@ private fun VaultContent(vm: TodoViewModel) {
                         onEdit = { editing = entry },
                         onPin = { vm.toggleEntryPin(entry) },
                         onDelete = { deleting = entry },
+                        onMoveToTasks = if (entry.type == VaultType.NOTE) ({ returning = entry }) else null,
                     )
                 }
             }
@@ -309,6 +312,21 @@ private fun VaultContent(vm: TodoViewModel) {
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
             )
         }
+    }
+
+    returning?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { returning = null },
+            title = { Text("להחזיר למשימות?") },
+            text = {
+                Text(
+                    "\"${entry.title}\" תימחק מטאב מידע ותופיע ברשימת המשימות, " +
+                        "עם המועד והעדיפות שלה ושורות ה-☐ כתתי-משימות.",
+                )
+            },
+            confirmButton = { TextButton(onClick = { vm.moveInfoToTasks(entry); returning = null }) { Text("החזר") } },
+            dismissButton = { TextButton(onClick = { returning = null }) { Text("ביטול") } },
+        )
     }
 
     deleting?.let { entry ->
@@ -341,7 +359,13 @@ private fun EmptyInfo(hasAny: Boolean) {
 }
 
 @Composable
-private fun VaultCard(entry: VaultEntry, onEdit: () -> Unit, onPin: () -> Unit, onDelete: () -> Unit) {
+private fun VaultCard(
+    entry: VaultEntry,
+    onEdit: () -> Unit,
+    onPin: () -> Unit,
+    onDelete: () -> Unit,
+    onMoveToTasks: (() -> Unit)?,
+) {
     var expanded by rememberSaveable(entry.id) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val outline = MaterialTheme.colorScheme.outline
@@ -396,6 +420,13 @@ private fun VaultCard(entry: VaultEntry, onEdit: () -> Unit, onPin: () -> Unit, 
                                 leadingIcon = { Icon(Icons.Filled.PushPin, contentDescription = null) },
                                 onClick = { menu = false; onPin() },
                             )
+                            if (onMoveToTasks != null) {
+                                DropdownMenuItem(
+                                    text = { Text("החזר למשימות") },
+                                    leadingIcon = { Icon(Icons.Filled.TaskAlt, contentDescription = null) },
+                                    onClick = { menu = false; onMoveToTasks() },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("מחיקה", color = MaterialTheme.colorScheme.error) },
                                 leadingIcon = {

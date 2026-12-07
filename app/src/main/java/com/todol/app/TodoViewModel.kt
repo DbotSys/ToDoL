@@ -17,7 +17,7 @@ import com.todol.app.data.Task
 import com.todol.app.data.TaskRepository
 import com.todol.app.data.VaultEntry
 import com.todol.app.data.VaultRepository
-import com.todol.app.data.VaultType
+import com.todol.app.data.TaskVaultConvert
 import com.todol.app.sync.AccountStore
 import com.todol.app.sync.BackupFile
 import com.todol.app.sync.HttpTransport
@@ -39,7 +39,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
 enum class FocusMode { FOCUS, BREAK }
 
@@ -187,26 +186,25 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteEntry(entry: VaultEntry) = commitVault(_vault.value.filterNot { it.id == entry.id })
 
-    /** Turns a task into a note in the Info tab (title, notes, subtasks and due date) and removes it from the task list. */
+    /** Turns a task into a note in the Info tab (without its completed subtasks) and removes it from the task list. */
     fun moveTaskToInfo(task: Task) {
         val t = _tasks.value.firstOrNull { it.id == task.id } ?: return
-        val notes = buildString {
-            if (t.notes.isNotBlank()) append(t.notes.trim())
-            if (t.subtasks.isNotEmpty()) {
-                if (isNotEmpty()) append("\n\n")
-                append(t.subtasks.joinToString("\n") { (if (it.done) "☑ " else "☐ ") + it.title })
-            }
-            t.dueAt?.let {
-                if (isNotEmpty()) append("\n\n")
-                append("מועד: ").append(it.toLocalDateTime().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")))
-            }
-        }
         val now = System.currentTimeMillis()
         var id = now
         while (_vault.value.any { it.id == id }) id++
         // Saved in the vault first, so nothing is lost if the app is closed in between
-        saveEntry(VaultEntry(id = id, type = VaultType.NOTE, title = t.title, notes = notes, pinned = t.pinned, createdAt = now, updatedAt = now))
+        saveEntry(TaskVaultConvert.toEntry(t, id, now))
         delete(t)
+    }
+
+    /** The way back: a note in the Info tab becomes a task again. */
+    fun moveInfoToTasks(entry: VaultEntry) {
+        val e = _vault.value.firstOrNull { it.id == entry.id } ?: return
+        val now = System.currentTimeMillis()
+        var id = now
+        while (_tasks.value.any { it.id == id }) id++
+        save(TaskVaultConvert.toTask(e, id, now))
+        deleteEntry(e)
     }
 
     /** The vault is locked on a fresh start and after the app has been in the background for a minute. */
