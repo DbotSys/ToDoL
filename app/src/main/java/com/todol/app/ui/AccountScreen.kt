@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -429,11 +431,13 @@ private fun SignedIn(vm: TodoViewModel) {
         Spacer(Modifier.width(8.dp))
         Text("סנכרן עכשיו")
     }
-    OutlinedButton(onClick = { changePassword = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("שנה סיסמה") }
-    OutlinedButton(onClick = { signOut = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("התנתק") }
-    TextButton(onClick = { deleteCloud = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-        Text("מחק את החשבון", color = MaterialTheme.colorScheme.error)
-    }
+    Text(
+        "פעולות רגישות: כדי שהכפתור יהפוך לפעיל, לחץ קודם על כפתורי האימות שמתחתיו, לפי הסדר.",
+        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline,
+    )
+    GuardedAction("שנה סיסמה", verifications = 2, enabled = !busy) { changePassword = true }
+    GuardedAction("התנתק", verifications = 2, enabled = !busy) { signOut = true }
+    GuardedAction("מחק את החשבון", verifications = 3, enabled = !busy, destructive = true) { deleteCloud = true }
     if (busy) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -473,6 +477,43 @@ private fun SignedIn(vm: TodoViewModel) {
             onConfirm = { deleteCloud = false; vm.deleteCloudAccount() },
             onCancel = { deleteCloud = false },
         )
+    }
+}
+
+/**
+ * A sensitive button that stays disabled until [verifications] verification buttons were pressed, in order.
+ * Pressing the action resets them, so every attempt starts from zero.
+ */
+@Composable
+private fun GuardedAction(label: String, verifications: Int, enabled: Boolean, destructive: Boolean = false, onActivate: () -> Unit) {
+    var pressed by remember { mutableIntStateOf(0) }
+    val ready = pressed >= verifications && enabled
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (destructive) {
+            Button(
+                onClick = { pressed = 0; onActivate() },
+                enabled = ready,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(label) }
+        } else {
+            OutlinedButton(onClick = { pressed = 0; onActivate() }, enabled = ready, modifier = Modifier.fillMaxWidth()) { Text(label) }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("אימות:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline)
+            repeat(verifications) { i ->
+                FilterChip(
+                    selected = pressed > i,
+                    enabled = enabled && pressed >= i,
+                    onClick = { if (pressed == i) pressed = i + 1 },
+                    label = { Text("${i + 1}") },
+                    leadingIcon = if (pressed > i) ({ Icon(Icons.Filled.Check, contentDescription = null, Modifier.size(18.dp)) }) else null,
+                )
+            }
+        }
     }
 }
 
