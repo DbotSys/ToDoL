@@ -229,6 +229,11 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onAppForegrounded() {
+        // The nightly background refresh may have saved a newer calendar while the app was in memory
+        if (calendarRepo.lastUpdated > examUpdatedAt) {
+            _exams.value = calendarRepo.cachedOrSnapshot()
+            examUpdatedAt = calendarRepo.lastUpdated
+        }
         if (backgroundedAt != 0L && System.currentTimeMillis() - backgroundedAt > 60_000) lockVault()
         backgroundedAt = 0L
         val session = accountStore.session

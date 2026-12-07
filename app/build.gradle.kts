@@ -61,6 +61,8 @@ dependencies {
     implementation(composeBom)
 
     implementation("androidx.core:core-ktx:1.15.0")
+    // Quiet nightly refresh of the exam calendar
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("androidx.biometric:biometric:1.1.0")
     // FragmentActivity hosts the fingerprint / PIN prompt; pinned so it matches the activity version in use
     implementation("androidx.fragment:fragment-ktx:1.8.5")

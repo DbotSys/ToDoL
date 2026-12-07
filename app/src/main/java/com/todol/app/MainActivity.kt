@@ -73,6 +73,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Notifications.ensureChannel(this)
+        ExamRefresh.schedule(this, replace = false)
         setContent {
             ToDoTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
