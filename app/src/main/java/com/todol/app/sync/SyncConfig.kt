@@ -5,7 +5,7 @@ package com.todol.app.sync
  * so moving to another server never needs a new version of the app.
  */
 object SyncConfig {
-    const val DEFAULT_ENDPOINT = ""
+    const val DEFAULT_ENDPOINT = "https://cockpit-sync.danieldasharon.workers.dev/"
 
     /** Only HTTPS addresses are accepted, so nothing travels in the clear. */
     fun normalize(raw: String): String? {
