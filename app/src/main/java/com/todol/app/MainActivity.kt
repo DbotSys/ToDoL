@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.todol.app.ui.AccountScreen
 import com.todol.app.ui.ExamsScreen
 import com.todol.app.ui.FocusScreen
 import com.todol.app.ui.InfoScreen
@@ -92,7 +93,6 @@ private val TABS = listOf(
     Tab("סטטיסטיקה", Icons.Filled.BarChart),
 )
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ToDoApp(vm: TodoViewModel = viewModel()) {
     val context = LocalContext.current
@@ -105,6 +105,17 @@ fun ToDoApp(vm: TodoViewModel = viewModel()) {
         }
     }
 
+    // Once, after the update: offer to back the data up to an account
+    if (vm.accountPromptPending) {
+        AccountScreen(vm, firstRun = true, onClose = { vm.dismissAccountPrompt() })
+    } else {
+        MainScaffold(vm)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MainScaffold(vm: TodoViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val keyboardOpen = WindowInsets.isImeVisible
     Scaffold(

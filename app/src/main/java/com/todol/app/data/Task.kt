@@ -22,7 +22,12 @@ data class Task(
     val completedAt: Long? = null,
     val pinned: Boolean = false,
     val subtasks: List<Subtask> = emptyList(),
+    /** Last time this task changed on any device; decides who wins when two devices disagree. */
+    val updatedAt: Long = System.currentTimeMillis(),
 ) {
     /** Request code for this task's reminder alarm. */
     val alarmCode: Int get() = (id xor (id ushr 32)).toInt() and 0x3FFFFFFF
 }
+
+/** Moments at which each statistic was zeroed (0 = never). */
+data class StatResets(val done: Long = 0L, val streak: Long = 0L, val week: Long = 0L)

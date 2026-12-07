@@ -1,0 +1,9 @@
+# Only needed for the command-line way of deploying (see README.md). Replace database_id with the id printed by `wrangler d1 create cockpit`.
+name = "cockpit-sync"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cockpit"
+database_id = "PUT-YOUR-DATABASE-ID-HERE"

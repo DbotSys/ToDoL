@@ -16,14 +16,24 @@ import com.todol.app.data.Task
 import com.todol.app.data.TaskRepository
 import com.todol.app.data.VaultEntry
 import com.todol.app.data.VaultRepository
+import com.todol.app.sync.AccountStore
+import com.todol.app.sync.HttpTransport
+import com.todol.app.sync.Outcome
+import com.todol.app.sync.SyncConfig
+import com.todol.app.sync.SyncDoc
+import com.todol.app.sync.SyncEngine
+import com.todol.app.sync.SyncMerge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
@@ -35,6 +45,13 @@ enum class StatKey(val label: String) {
     DONE_TODAY("הושלמו היום"), STREAK("רצף ימים"), FOCUS_MIN("דקות פוקוס היום"),
     SESSIONS("סשנים היום"), WEEK("גרף 7 הימים"), ALL("כל הסטטיסטיקות")
 }
+
+enum class SyncStatus { IDLE, SYNCING, OFFLINE, ERROR }
+
+class AccountInfo(val signedIn: Boolean, val username: String, val lastSyncAt: Long)
+
+/** A line shown on the account screen; [error] picks the colour. */
+class AccountMessage(val text: String, val error: Boolean)
 
 data class FocusState(
     val mode: FocusMode = FocusMode.FOCUS,
@@ -53,9 +70,26 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
     private val _tasks = MutableStateFlow(repo.loadTasks())
     val tasks: StateFlow<List<Task>> = _tasks.asStateFlow()
 
+    /** Deleted task ids with the time of deletion, kept so that other phones delete them too. */
+    private var taskTombs: Map<Long, Long> = repo.loadTombstones()
+
     private fun commit(list: List<Task>) {
-        _tasks.value = list
-        repo.saveTasks(list)
+        val now = System.currentTimeMillis()
+        val before = _tasks.value.associateBy { it.id }
+        // Mark what really changed (so the newest edit wins between phones) and remember what was deleted
+        val stamped = list.map { t ->
+            val old = before[t.id]
+            if (old == null || old.copy(updatedAt = t.updatedAt) != t) t.copy(updatedAt = now) else t
+        }
+        val kept = stamped.mapTo(HashSet()) { it.id }
+        val removed = before.keys.filter { it !in kept }
+        if (removed.isNotEmpty()) {
+            taskTombs = taskTombs + removed.associateWith { now }
+            repo.saveTombstones(taskTombs)
+        }
+        _tasks.value = stamped
+        repo.saveTasks(stamped)
+        markDirty()
     }
 
     fun save(task: Task) {
@@ -121,9 +155,19 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
     private val _vault = MutableStateFlow(vaultRepo.load())
     val vault: StateFlow<List<VaultEntry>> = _vault.asStateFlow()
 
+    private var vaultTombs: Map<Long, Long> = vaultRepo.loadTombstones()
+
     private fun commitVault(list: List<VaultEntry>) {
+        val kept = list.mapTo(HashSet()) { it.id }
+        val removed = _vault.value.map { it.id }.filter { it !in kept }
+        if (removed.isNotEmpty()) {
+            val now = System.currentTimeMillis()
+            vaultTombs = vaultTombs + removed.associateWith { now }
+            vaultRepo.saveTombstones(vaultTombs)
+        }
         _vault.value = list
         vaultRepo.save(list)
+        markDirty()
     }
 
     fun saveEntry(entry: VaultEntry) {
@@ -154,11 +198,291 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onAppBackgrounded() {
         backgroundedAt = System.currentTimeMillis()
+        // Send pending changes now, while the app is still alive
+        if (isSignedIn() && hasUnsyncedChanges()) requestSync(0)
     }
 
     fun onAppForegrounded() {
         if (backgroundedAt != 0L && System.currentTimeMillis() - backgroundedAt > 60_000) lockVault()
         backgroundedAt = 0L
+        val session = accountStore.session
+        if (syncAvailable && session != null &&
+            (System.currentTimeMillis() - session.lastSyncAt > STALE_MS || hasUnsyncedChanges())
+        ) requestSync(0)
+    }
+
+    // ---------- Account and cloud sync ----------
+
+    private val accountStore = AccountStore(app)
+    private val transport = HttpTransport { accountStore.endpoint }
+    private val engine = SyncEngine(transport, accountStore)
+    private val netLock = Mutex()
+    private var syncJob: Job? = null
+
+    /** Address of the sync server (empty until set up). */
+    var syncEndpoint by mutableStateOf(accountStore.endpoint)
+        private set
+    val syncAvailable: Boolean get() = syncEndpoint.isNotBlank()
+
+    var account by mutableStateOf(readAccount())
+        private set
+    var syncStatus by mutableStateOf(SyncStatus.IDLE)
+        private set
+    var accountBusy by mutableStateOf(false)
+        private set
+    var accountMessage by mutableStateOf<AccountMessage?>(null)
+    /** True until the first-run "back up your data?" screen has been answered. */
+    var accountPromptPending by mutableStateOf(accountStore.endpoint.isNotBlank() && accountStore.session == null && !accountStore.promptSeen)
+        private set
+
+    private fun isSignedIn() = syncAvailable && accountStore.session != null
+
+    /** Saves the server address typed in by the user. Returns false when it isn't a valid HTTPS address. */
+    fun saveEndpoint(raw: String): Boolean {
+        val url = SyncConfig.normalize(raw) ?: return false
+        accountStore.endpoint = url
+        syncEndpoint = url
+        accountMessage = null
+        return true
+    }
+
+    fun testServer() {
+        accountMessage = null
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { transport.ping() }
+            accountMessage = if (ok) AccountMessage("החיבור לשרת תקין ✓", error = false)
+            else AccountMessage("לא הצלחתי להתחבר לכתובת הזאת. בדוק שהעתקת אותה נכון ושהשרת מופעל.", error = true)
+        }
+    }
+
+    private fun readAccount(): AccountInfo {
+        val s = accountStore.session
+        return AccountInfo(s != null, s?.username.orEmpty(), s?.lastSyncAt ?: 0L)
+    }
+
+    fun dismissAccountPrompt() {
+        accountStore.promptSeen = true
+        accountPromptPending = false
+    }
+
+    private fun snapshot() = SyncDoc(
+        tasks = _tasks.value,
+        taskTombs = taskTombs,
+        vault = _vault.value,
+        vaultTombs = vaultTombs,
+        focus = repo.focusDays(),
+        settings = repo.loadSettings(),
+        resets = resets,
+    )
+
+    private fun hasUnsyncedChanges(): Boolean {
+        val s = accountStore.session ?: return false
+        return SyncEngine.digest(snapshot()) != s.syncedDigest
+    }
+
+    /** Called after every local change: uploads a little later, so a burst of edits becomes one upload. */
+    private fun markDirty() = requestSync()
+
+    fun requestSync(delayMs: Long = SYNC_DEBOUNCE_MS) {
+        if (!isSignedIn()) return
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch {
+            delay(delayMs)
+            runSync()
+        }
+    }
+
+    fun syncNow() {
+        if (!isSignedIn()) return
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch { runSync(manual = true) }
+    }
+
+    /**
+     * Once a sync starts it always runs to the end: the phone has to apply what it received
+     * before it remembers that it is up to date.
+     */
+    private suspend fun runSync(manual: Boolean = false) = withContext(NonCancellable) {
+        netLock.withLock {
+            if (accountStore.session == null) return@withLock
+            syncStatus = SyncStatus.SYNCING
+            val local = snapshot()
+            val outcome = withContext(Dispatchers.IO) { engine.sync(local) }
+            when (outcome) {
+                is Outcome.Done -> {
+                    applyOutcome(outcome)
+                    syncStatus = SyncStatus.IDLE
+                    if (manual) accountMessage = AccountMessage("הכל מסונכרן", error = false)
+                }
+                Outcome.Offline -> {
+                    syncStatus = SyncStatus.OFFLINE
+                    if (manual) accountMessage = AccountMessage("אין חיבור לשרת. המידע נשמר בטלפון וישלח כשיהיה חיבור.", error = true)
+                }
+                Outcome.BadCredentials -> {
+                    // The password was changed on another phone: this phone's saved login no longer fits
+                    accountStore.clear()
+                    account = readAccount()
+                    syncStatus = SyncStatus.IDLE
+                    accountMessage = AccountMessage("הסיסמה שונתה במכשיר אחר. התחבר שוב עם הסיסמה החדשה (המידע בטלפון נשאר).", error = true)
+                }
+                else -> {
+                    syncStatus = SyncStatus.ERROR
+                    if (manual) accountMessage = AccountMessage(describe(outcome), error = true)
+                }
+            }
+        }
+    }
+
+    /** Puts what the sync produced onto the phone, and only then remembers the new session state. */
+    private fun applyOutcome(outcome: Outcome.Done) {
+        outcome.merged?.let { applyDoc(it) }
+        outcome.newSession?.let { accountStore.save(it) }
+        if (outcome.clearSession) accountStore.clear()
+        account = readAccount()
+    }
+
+    private fun applyDoc(merged: SyncDoc) {
+        // Anything edited while we were talking to the server is newer, so it wins
+        val doc = SyncMerge.merge(snapshot(), merged, System.currentTimeMillis())
+        val oldTasks = _tasks.value.associateBy { it.id }
+        val newIds = doc.tasks.mapTo(HashSet()) { it.id }
+
+        _tasks.value = doc.tasks
+        repo.saveTasks(doc.tasks)
+        taskTombs = doc.taskTombs
+        repo.saveTombstones(taskTombs)
+        doc.tasks.forEach { if (oldTasks[it.id] != it) ReminderScheduler.sync(ctx, it) }
+        oldTasks.values.forEach { if (it.id !in newIds) ReminderScheduler.cancel(ctx, it.alarmCode) }
+
+        _vault.value = doc.vault
+        vaultRepo.save(doc.vault)
+        vaultTombs = doc.vaultTombs
+        vaultRepo.saveTombstones(vaultTombs)
+
+        repo.applyFocusDays(doc.focus)
+        refreshFocusStats()
+        doc.settings?.let { s ->
+            repo.applySettings(s)
+            if (!focus.running && (s.focusSec != focus.focusSec || s.breakLen != focus.breakLen)) {
+                focus = focus.copy(focusSec = s.focusSec, breakLen = s.breakLen).let { it.copy(remainingSec = it.totalSec) }
+            }
+        }
+        resets = doc.resets
+        repo.saveResets(doc.resets)
+    }
+
+    fun register(username: String, password: String) = authenticate { local -> engine.register(username, password, local) }
+
+    fun login(username: String, password: String) = authenticate { local -> engine.login(username, password, local) }
+
+    private fun authenticate(call: (SyncDoc) -> Outcome) {
+        if (accountBusy || !syncAvailable) return
+        accountBusy = true
+        accountMessage = null
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                netLock.withLock {
+                    val local = snapshot()
+                    val outcome = withContext(Dispatchers.IO) { call(local) }
+                    if (outcome is Outcome.Done) {
+                        applyOutcome(outcome)
+                        accountStore.promptSeen = true
+                        accountPromptPending = false
+                        syncStatus = SyncStatus.IDLE
+                    } else {
+                        accountMessage = AccountMessage(describe(outcome, signingIn = true), error = true)
+                    }
+                }
+            }
+            accountBusy = false
+        }
+    }
+
+    fun changePassword(newPassword: String) {
+        if (accountBusy || !isSignedIn()) return
+        accountBusy = true
+        accountMessage = null
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                netLock.withLock {
+                    val outcome = withContext(Dispatchers.IO) { engine.changePassword(newPassword) }
+                    if (outcome is Outcome.Done) {
+                        applyOutcome(outcome)
+                        accountMessage = AccountMessage("הסיסמה שונתה. בשאר המכשירים תצטרך להתחבר מחדש עם הסיסמה החדשה.", error = false)
+                    } else {
+                        accountMessage = AccountMessage(describe(outcome), error = true)
+                    }
+                }
+            }
+            accountBusy = false
+        }
+    }
+
+    /** Removes the cloud copy and signs out. What is on this phone stays. */
+    fun deleteCloudAccount() {
+        if (accountBusy || !isSignedIn()) return
+        accountBusy = true
+        accountMessage = null
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                netLock.withLock {
+                    val outcome = withContext(Dispatchers.IO) { engine.deleteAccount() }
+                    if (outcome is Outcome.Done) {
+                        applyOutcome(outcome)
+                        accountMessage = AccountMessage("החשבון נמחק מהענן. המידע נשאר בטלפון.", error = false)
+                    } else {
+                        accountMessage = AccountMessage(describe(outcome), error = true)
+                    }
+                }
+            }
+            accountBusy = false
+        }
+    }
+
+    /** Signs out of this phone only; the cloud copy is untouched. [wipeLocal] also empties the app on this phone. */
+    fun signOut(wipeLocal: Boolean) {
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                netLock.withLock {
+                    syncJob?.cancel()
+                    accountStore.clear()
+                    if (wipeLocal) wipeLocalData()
+                    account = readAccount()
+                    syncStatus = SyncStatus.IDLE
+                    accountMessage = null
+                }
+            }
+        }
+    }
+
+    private fun wipeLocalData() {
+        _tasks.value.forEach { ReminderScheduler.cancel(ctx, it.alarmCode) }
+        _tasks.value = emptyList()
+        _vault.value = emptyList()
+        repo.clearAll()
+        vaultRepo.clearAll()
+        taskTombs = emptyMap()
+        vaultTombs = emptyMap()
+        resets = StatResets()
+        if (!focus.running) focus = FocusState()
+        refreshFocusStats()
+        lockVault()
+    }
+
+    private fun describe(outcome: Outcome, signingIn: Boolean = false): String = when (outcome) {
+        Outcome.Exists -> "שם המשתמש הזה כבר תפוס. אם זה החשבון שלך, התחבר במקום להירשם."
+        Outcome.BadCredentials -> if (signingIn) "שם משתמש או סיסמה שגויים." else "ההתחברות נכשלה, נסה להתחבר מחדש."
+        is Outcome.Locked -> "יותר מדי ניסיונות. נסה שוב בעוד ${maxOf(1, (outcome.retryAfterSec + 59) / 60)} דקות."
+        Outcome.Offline -> "אין חיבור לשרת. בדוק אינטרנט ונסה שוב."
+        Outcome.Corrupt -> "המידע בענן פגום ולא ניתן לפתיחה."
+        Outcome.TooNew -> "המידע בענן נשמר בגרסה חדשה יותר של האפליקציה. עדכן את האפליקציה."
+        Outcome.NotSignedIn -> "לא מחובר."
+        is Outcome.Failed -> when (outcome.code) {
+            403 -> "ההרשמה סגורה: הגעת למספר החשבונות המרבי בשרת."
+            404 -> "שרת הסנכרון לא נמצא."
+            else -> "שגיאת שרת (${outcome.code})."
+        }
+        is Outcome.Done -> ""
     }
 
     // ---------- Exam calendar (read-only) ----------
@@ -226,6 +550,7 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
             else -> {}
         }
         refreshFocusStats()
+        markDirty()
     }
 
     fun refreshFocusStats() {
@@ -237,12 +562,14 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
         if (focus.running || sec == focus.focusSec) return
         repo.focusSeconds = sec
         focus = focus.copy(focusSec = sec).let { it.copy(remainingSec = it.totalSec) }
+        markDirty()
     }
 
     fun setBreakLength(min: Int) {
         if (focus.running || min == focus.breakLen) return
         repo.breakLength = min
         focus = focus.copy(breakLen = min).let { it.copy(remainingSec = it.totalSec) }
+        markDirty()
     }
 
     fun startTimer() {
@@ -291,6 +618,7 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
         if (completed && focus.mode == FocusMode.FOCUS) {
             repo.addFocusSession(LocalDate.now(), (focus.focusSec + 30) / 60)
             refreshFocusStats()
+            markDirty()
         }
         val next = if (focus.mode == FocusMode.FOCUS) FocusMode.BREAK else FocusMode.FOCUS
         focus = focus.copy(mode = next, running = false).let { it.copy(remainingSec = it.totalSec) }
@@ -298,5 +626,12 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         timerJob?.cancel()
+    }
+
+    private companion object {
+        /** Wait this long after the last edit before uploading, so a burst of edits is one upload. */
+        const val SYNC_DEBOUNCE_MS = 30_000L
+        /** Opening the app checks the cloud copy if the last check is older than this. */
+        const val STALE_MS = 10 * 60 * 1000L
     }
 }

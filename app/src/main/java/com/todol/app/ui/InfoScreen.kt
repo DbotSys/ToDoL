@@ -116,7 +116,7 @@ private fun typeColor(t: VaultType): Color = when (t) {
     VaultType.NOTE -> Color(0xFF94A3B8)
 }
 
-private fun Context.findActivity(): FragmentActivity? {
+internal fun Context.findActivity(): FragmentActivity? {
     var c: Context? = this
     while (c is ContextWrapper) {
         if (c is FragmentActivity) return c

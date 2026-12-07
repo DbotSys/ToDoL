@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.PendingActions
 import androidx.compose.material.icons.filled.RestartAlt
@@ -39,6 +40,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +58,13 @@ import java.time.format.TextStyle
 
 @Composable
 fun StatsScreen(vm: TodoViewModel) {
+    var showAccount by rememberSaveable { mutableStateOf(false) }
+    if (showAccount) AccountScreen(vm, firstRun = false, onClose = { showAccount = false })
+    else StatsBody(vm, onAccount = { showAccount = true })
+}
+
+@Composable
+private fun StatsBody(vm: TodoViewModel, onAccount: () -> Unit) {
     val tasks by vm.tasks.collectAsState()
     LaunchedEffect(Unit) { vm.refreshFocusStats() }
     var confirm by remember { mutableStateOf<StatKey?>(null) }
@@ -83,7 +92,18 @@ fun StatsScreen(vm: TodoViewModel) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("סטטיסטיקה", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "סטטיסטיקה", style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onAccount) {
+                Icon(
+                    Icons.Filled.AccountCircle, contentDescription = "חשבון וגיבוי",
+                    tint = if (vm.account.signedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                )
+            }
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StatCard("הושלמו היום", "$doneToday", Icons.Filled.TaskAlt, PriorityLow, Modifier.weight(1f)) { confirm = StatKey.DONE_TODAY }

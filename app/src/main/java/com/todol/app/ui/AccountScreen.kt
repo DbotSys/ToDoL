@@ -1,0 +1,458 @@
+package com.todol.app.ui
+
+import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import com.todol.app.SyncStatus
+import com.todol.app.TodoViewModel
+import com.todol.app.VaultAuth
+import com.todol.app.sync.PasswordRules
+
+/**
+ * Create an account / sign in, and manage the signed-in account.
+ * [firstRun] = shown once after the update as a full screen; otherwise it replaces the Statistics tab while open.
+ */
+@Composable
+fun AccountScreen(vm: TodoViewModel, firstRun: Boolean, onClose: () -> Unit) {
+    BackHandler(onBack = onClose)
+    val frame = if (firstRun) Modifier.fillMaxSize().systemBarsPadding().imePadding() else Modifier.fillMaxSize()
+    Surface(modifier = frame, color = MaterialTheme.colorScheme.background) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "חשבון וגיבוי", style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "סגור") }
+            }
+            when {
+                !vm.syncAvailable -> ServerSetup(vm, editing = true)
+                !vm.account.signedIn -> {
+                    SignInForm(vm, firstRun, onClose)
+                    ServerSetup(vm, editing = false)
+                }
+                else -> SignedIn(vm)
+            }
+            vm.accountMessage?.let { m ->
+                Card(
+                    Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (m.error) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
+                    ),
+                ) { Text(m.text, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium) }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Server address
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun ServerSetup(vm: TodoViewModel, editing: Boolean) {
+    var open by rememberSaveable { mutableStateOf(editing) }
+    var address by rememberSaveable { mutableStateOf(vm.syncEndpoint) }
+    var bad by remember { mutableStateOf(false) }
+
+    if (!open) {
+        TextButton(onClick = { open = true }) { Text("כתובת שרת הסנכרון") }
+        return
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("שרת הסנכרון", style = MaterialTheme.typography.titleMedium)
+            if (!vm.syncAvailable) {
+                Text(
+                    "כדי לגבות את המידע בענן צריך שרת קטן וחינמי משלך (Cloudflare). ההוראות נמצאות בקובץ server/README.md בריפו. " +
+                        "אחרי שהקמת אותו, הדבק כאן את הכתובת שלו.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            OutlinedTextField(
+                value = address,
+                onValueChange = { address = it; bad = false },
+                label = { Text("כתובת (https://…)") },
+                singleLine = true,
+                isError = bad,
+                supportingText = if (bad) ({ Text("הכתובת צריכה להתחיל ב-https://") }) else null,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Uri),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { if (vm.saveEndpoint(address)) { address = vm.syncEndpoint; vm.testServer() } else bad = true }) {
+                    Text("שמור ובדוק")
+                }
+                if (vm.syncAvailable) {
+                    OutlinedButton(onClick = { vm.testServer() }) { Text("בדוק חיבור") }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Create account / sign in
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun SignInForm(vm: TodoViewModel, firstRun: Boolean, onClose: () -> Unit) {
+    var register by rememberSaveable { mutableStateOf(true) }
+    var username by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var confirm by rememberSaveable { mutableStateOf("") }
+    var show by rememberSaveable { mutableStateOf(false) }
+    var understood by rememberSaveable { mutableStateOf(false) }
+    val busy = vm.accountBusy
+
+    val userOk = username.trim().length >= 3
+    val problem = if (register && password.isNotEmpty()) PasswordRules.problem(password, username) else null
+    val canSubmit = !busy && userOk && password.isNotEmpty() &&
+        (!register || (PasswordRules.problem(password, username) == null && confirm == password && understood))
+
+    Text(
+        if (register) "צור חשבון כדי שהמידע שלך יישמר בענן, ותוכל להתחבר ממכשיר אחר גם אם הטלפון הזה ילך לאיבוד."
+        else "התחבר לחשבון הקיים. המידע שבחשבון יתמזג עם המידע שבטלפון הזה.",
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = register, onClick = { register = true; vm.accountMessage = null }, label = { Text("יצירת חשבון") })
+        FilterChip(selected = !register, onClick = { register = false; vm.accountMessage = null }, label = { Text("התחברות") })
+    }
+
+    OutlinedTextField(
+        value = username,
+        onValueChange = { username = it },
+        label = { Text("שם משתמש") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = password,
+        onValueChange = { password = it },
+        label = { Text("סיסמה") },
+        singleLine = true,
+        isError = problem != null,
+        supportingText = problem?.let { p -> ({ Text(p) }) },
+        visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Password),
+        trailingIcon = {
+            IconButton(onClick = { show = !show }) {
+                Icon(if (show) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, contentDescription = if (show) "הסתר" else "הצג")
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    if (register) {
+        val strength = PasswordRules.strength(password)
+        if (password.isNotEmpty()) {
+            LinearProgressIndicator(
+                progress = { (strength + 1) / 5f },
+                color = when (strength) {
+                    0, 1 -> MaterialTheme.colorScheme.error
+                    2 -> Color(0xFFF59E0B)
+                    else -> Color(0xFF16A34A)
+                },
+                modifier = Modifier.fillMaxWidth().height(6.dp),
+            )
+            Text(
+                "חוזק הסיסמה: " + listOf("חלשה", "חלשה", "בינונית", "טובה", "חזקה")[strength],
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.outline,
+            )
+        }
+        OutlinedTextField(
+            value = confirm,
+            onValueChange = { confirm = it },
+            label = { Text("אימות סיסמה") },
+            singleLine = true,
+            isError = confirm.isNotEmpty() && confirm != password,
+            supportingText = if (confirm.isNotEmpty() && confirm != password) ({ Text("הסיסמאות לא זהות") }) else null,
+            visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Card(
+            Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("חשוב לדעת", fontWeight = FontWeight.Bold)
+                Text(
+                    "המידע מוצפן בטלפון לפני שהוא נשלח, ורק הסיסמה שלך פותחת אותו. לכן אם תשכח את הסיסמה אי אפשר לשחזר את המידע שבענן, " +
+                        "לא אני, לא השרת ולא אף אחד אחר. בחר סיסמה שתזכור.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = understood, onCheckedChange = { understood = it })
+                    Text("הבנתי", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+
+    Button(
+        onClick = { if (register) vm.register(username, password) else vm.login(username, password) },
+        enabled = canSubmit,
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text(if (register) "צור חשבון" else "התחבר") }
+    if (busy) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            Text("מצפין ומתחבר… זה לוקח כמה שניות", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    if (firstRun) {
+        TextButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("אחר כך, המשך בלי חשבון") }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Signed in
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun SignedIn(vm: TodoViewModel) {
+    val context = LocalContext.current
+    val account = vm.account
+    var changePassword by remember { mutableStateOf(false) }
+    var signOut by remember { mutableStateOf(false) }
+    var wipe by remember { mutableStateOf(false) }
+    var deleteCloud by remember { mutableStateOf(false) }
+
+    val status = when (vm.syncStatus) {
+        SyncStatus.SYNCING -> "מסנכרן…"
+        SyncStatus.OFFLINE -> "אין חיבור. יסונכרן אוטומטית כשיהיה."
+        SyncStatus.ERROR -> "שגיאה בסנכרון"
+        SyncStatus.IDLE -> if (account.lastSyncAt > 0) "סונכרן ${ago(account.lastSyncAt)}" else "עדיין לא סונכרן"
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                when (vm.syncStatus) {
+                    SyncStatus.OFFLINE, SyncStatus.ERROR -> Icons.Filled.CloudOff
+                    SyncStatus.SYNCING -> Icons.Filled.Cloud
+                    SyncStatus.IDLE -> Icons.Filled.CloudDone
+                },
+                contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp),
+            )
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("מחובר כ-${account.username}", style = MaterialTheme.typography.titleMedium)
+                Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+            }
+        }
+    }
+    Text(
+        "כל שינוי נשמר בענן אוטומטית. המידע מוצפן בטלפון, והשרת רואה רק טקסט מוצפן.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline,
+    )
+    Button(onClick = { vm.syncNow() }, enabled = vm.syncStatus != SyncStatus.SYNCING, modifier = Modifier.fillMaxWidth()) {
+        Icon(Icons.Filled.Sync, contentDescription = null)
+        Spacer(Modifier.width(8.dp))
+        Text("סנכרן עכשיו")
+    }
+    OutlinedButton(
+        onClick = { requireDeviceAuth(context) { changePassword = true } },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("שנה סיסמה") }
+    OutlinedButton(onClick = { signOut = true }, modifier = Modifier.fillMaxWidth()) { Text("התנתק") }
+    TextButton(
+        onClick = { requireDeviceAuth(context) { deleteCloud = true } },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("מחק את החשבון מהענן", color = MaterialTheme.colorScheme.error) }
+
+    if (changePassword) ChangePasswordDialog(vm, onDone = { changePassword = false })
+
+    if (signOut) {
+        AlertDialog(
+            onDismissRequest = { signOut = false },
+            title = { Text("התנתקות") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("המידע נשאר שמור בענן, ותוכל להתחבר אליו שוב. מה לעשות עם המידע שבטלפון הזה?")
+                    TextButton(onClick = { signOut = false; wipe = true }) {
+                        Text("התנתק ומחק את המידע מהטלפון", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { signOut = false; vm.signOut(wipeLocal = false) }) { Text("התנתק והשאר בטלפון") } },
+            dismissButton = { TextButton(onClick = { signOut = false }) { Text("ביטול") } },
+        )
+    }
+    if (wipe) {
+        ThreeStepConfirm(
+            what = "מחיקת כל המידע מהטלפון הזה",
+            warning = "כל המשימות, הסיסמאות והסטטיסטיקות יימחקו מהטלפון (הם נשארים בענן). ללא חיבור לענן אי אפשר לשחזר אותם.",
+            confirmLabel = "מחק מהטלפון",
+            onConfirm = { wipe = false; vm.signOut(wipeLocal = true) },
+            onCancel = { wipe = false },
+        )
+    }
+    if (deleteCloud) {
+        ThreeStepConfirm(
+            what = "מחיקת החשבון מהענן",
+            warning = "הגיבוי בענן יימחק לצמיתות ואי אפשר לשחזר אותו. המידע שבטלפון הזה יישאר.",
+            confirmLabel = "מחק מהענן",
+            onConfirm = { deleteCloud = false; vm.deleteCloudAccount() },
+            onCancel = { deleteCloud = false },
+        )
+    }
+}
+
+@Composable
+private fun ChangePasswordDialog(vm: TodoViewModel, onDone: () -> Unit) {
+    var pw by remember { mutableStateOf("") }
+    var again by remember { mutableStateOf("") }
+    val problem = if (pw.isNotEmpty()) PasswordRules.problem(pw, vm.account.username) else null
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("שינוי סיסמה") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = pw, onValueChange = { pw = it }, label = { Text("סיסמה חדשה") }, singleLine = true,
+                    isError = problem != null, supportingText = problem?.let { p -> ({ Text(p) }) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Password),
+                )
+                OutlinedTextField(
+                    value = again, onValueChange = { again = it }, label = { Text("אימות") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Password),
+                )
+                Text("בשאר המכשירים תצטרך להתחבר מחדש עם הסיסמה החדשה.", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = pw.isNotEmpty() && problem == null && pw == again,
+                onClick = { vm.changePassword(pw); onDone() },
+            ) { Text("שנה") }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text("ביטול") } },
+    )
+}
+
+/** Three confirmations in a row, the last one asking to type the word "מחק". */
+@Composable
+private fun ThreeStepConfirm(what: String, warning: String, confirmLabel: String, onConfirm: () -> Unit, onCancel: () -> Unit) {
+    var step by remember { mutableIntStateOf(1) }
+    var typed by remember { mutableStateOf("") }
+    when (step) {
+        1 -> AlertDialog(
+            onDismissRequest = onCancel,
+            title = { Text("$what – שלב 1 מתוך 3") },
+            text = { Text("בטוח שאתה רוצה להמשיך?") },
+            confirmButton = { TextButton(onClick = { step = 2 }) { Text("המשך") } },
+            dismissButton = { TextButton(onClick = onCancel) { Text("ביטול") } },
+        )
+        2 -> AlertDialog(
+            onDismissRequest = onCancel,
+            title = { Text("$what – שלב 2 מתוך 3") },
+            text = { Text(warning) },
+            confirmButton = { TextButton(onClick = { step = 3 }) { Text("כן, המשך") } },
+            dismissButton = { TextButton(onClick = onCancel) { Text("ביטול") } },
+        )
+        else -> AlertDialog(
+            onDismissRequest = onCancel,
+            title = { Text("$what – שלב 3 מתוך 3") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("אישור סופי: כדי להמשיך כתוב את המילה \"מחק\".")
+                    OutlinedTextField(value = typed, onValueChange = { typed = it }, singleLine = true, placeholder = { Text("מחק") })
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = typed.trim() == "מחק", onClick = onConfirm) {
+                    Text(confirmLabel, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = onCancel) { Text("ביטול") } },
+        )
+    }
+}
+
+/** Asks for fingerprint / device PIN first, when the phone has one, so a stranger holding the open phone can't touch the account. */
+private fun requireDeviceAuth(context: Context, action: () -> Unit) {
+    val activity = context.findActivity()
+    if (activity != null && VaultAuth.isAvailable(context)) {
+        VaultAuth.prompt(
+            activity, onSuccess = action, onFail = {},
+            title = "אימות זהות", subtitle = "אמת זהות כדי לשנות את החשבון",
+        )
+    } else {
+        action()
+    }
+}
+
+private fun ago(at: Long): String {
+    val minutes = (System.currentTimeMillis() - at) / 60_000
+    return when {
+        minutes < 1 -> "הרגע"
+        minutes < 60 -> "לפני $minutes דק׳"
+        minutes < 24 * 60 -> "לפני ${minutes / 60} שעות"
+        else -> "לפני ${minutes / (24 * 60)} ימים"
+    }
+}

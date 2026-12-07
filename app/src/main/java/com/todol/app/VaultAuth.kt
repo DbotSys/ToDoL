@@ -15,7 +15,13 @@ object VaultAuth {
     fun isAvailable(context: Context): Boolean =
         BiometricManager.from(context).canAuthenticate(AUTHENTICATORS) == BiometricManager.BIOMETRIC_SUCCESS
 
-    fun prompt(activity: FragmentActivity, onSuccess: () -> Unit, onFail: () -> Unit) {
+    fun prompt(
+        activity: FragmentActivity,
+        onSuccess: () -> Unit,
+        onFail: () -> Unit,
+        title: String = "פתיחת המידע",
+        subtitle: String = "אמת זהות כדי לצפות בסיסמאות",
+    ) {
         val callback = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                 onSuccess()
@@ -26,8 +32,8 @@ object VaultAuth {
             }
         }
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("פתיחת המידע")
-            .setSubtitle("אמת זהות כדי לצפות בסיסמאות")
+            .setTitle(title)
+            .setSubtitle(subtitle)
             .setAllowedAuthenticators(AUTHENTICATORS)
             .build()
         BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), callback).authenticate(info)
