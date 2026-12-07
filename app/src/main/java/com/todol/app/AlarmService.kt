@@ -31,7 +31,7 @@ class AlarmService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val title = intent?.getStringExtra(EXTRA_TITLE) ?: "ToDo"
+        val title = intent?.getStringExtra(EXTRA_TITLE) ?: "Cockpit"
         val text = intent?.getStringExtra(EXTRA_TEXT) ?: ""
 
         ServiceCompat.startForeground(

@@ -24,21 +24,21 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk ToDo.apk
+          cp app/build/outputs/apk/release/app-release.apk Cockpit.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ToDo-apk
-          path: ToDo.apk
+          name: Cockpit-apk
+          path: Cockpit.apk
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: ToDo v1.0.${{ github.run_number }}
+          name: Cockpit v1.0.${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           make_latest: true
-          files: ToDo.apk
+          files: Cockpit.apk
           body: |
-            הורד את `ToDo.apk` מהטלפון והתקן.
+            הורד את `Cockpit.apk` מהטלפון והתקן.
             Branch: `${{ github.ref_name }}` · Commit: `${{ github.sha }}`

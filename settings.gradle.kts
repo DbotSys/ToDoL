@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "ToDo"
+rootProject.name = "Cockpit"
 include(":app")

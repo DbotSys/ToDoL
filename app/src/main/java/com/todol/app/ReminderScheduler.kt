@@ -79,7 +79,7 @@ object ReminderScheduler {
 
     internal fun fire(context: Context, intent: Intent) {
         val id = intent.getIntExtra(EXTRA_ID, 0)
-        val title = intent.getStringExtra(EXTRA_TITLE) ?: "ToDo"
+        val title = intent.getStringExtra(EXTRA_TITLE) ?: "Cockpit"
         val text = intent.getStringExtra(EXTRA_TEXT) ?: ""
         if (intent.getBooleanExtra(EXTRA_RING, false)) {
             try {

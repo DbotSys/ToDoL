@@ -1,9 +1,15 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
+    <!-- HUD ring -->
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="4"
+        android:pathData="M34,54 a20,20 0 1,1 40,0 a20,20 0 1,1 -40,0" />
+    <!-- Crosshair ticks -->
+    <path android:fillColor="#00000000" android:strokeColor="#22D3EE" android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:pathData="M54,22 L54,29 M54,79 L54,86 M22,54 L29,54 M79,54 L86,54" />
+    <!-- Check mark -->
     <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="5"
-        android:pathData="M30,54 a24,24 0 1,1 48,0 a24,24 0 1,1 -48,0" />
-    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="6"
         android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M42,54 L50,62 L66,46" />
+        android:pathData="M45,55 L52,62 L64,47" />
 </vector>
