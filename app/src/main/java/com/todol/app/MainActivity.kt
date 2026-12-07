@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.TaskAlt
@@ -45,7 +45,6 @@ import com.todol.app.ui.AccountScreen
 import com.todol.app.ui.ExamsScreen
 import com.todol.app.ui.FocusScreen
 import com.todol.app.ui.InfoScreen
-import com.todol.app.ui.StatsScreen
 import com.todol.app.ui.TasksScreen
 import com.todol.app.ui.ToDoTheme
 
@@ -90,7 +89,7 @@ private val TABS = listOf(
     Tab("פוקוס", Icons.Filled.Timer),
     Tab("מבחנים", Icons.Filled.CalendarMonth),
     Tab("מידע", Icons.Filled.Lock),
-    Tab("סטטיסטיקה", Icons.Filled.BarChart),
+    Tab("חשבון", Icons.Filled.AccountCircle),
 )
 
 @Composable
@@ -139,7 +138,7 @@ private fun MainScaffold(vm: TodoViewModel) {
                 1 -> FocusScreen(vm)
                 2 -> ExamsScreen(vm)
                 3 -> InfoScreen(vm)
-                else -> StatsScreen(vm)
+                else -> AccountScreen(vm, firstRun = false, onClose = { tab = 0 })
             }
         }
     }
