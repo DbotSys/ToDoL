@@ -1,7 +1,10 @@
 package com.todol.app.ui
 
 import android.content.Context
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -63,6 +66,7 @@ import com.todol.app.SyncStatus
 import com.todol.app.TodoViewModel
 import com.todol.app.VaultAuth
 import com.todol.app.sync.PasswordRules
+import java.time.LocalDate
 
 /**
  * Create an account / sign in, and manage the signed-in account.
@@ -84,14 +88,6 @@ fun AccountScreen(vm: TodoViewModel, firstRun: Boolean, onClose: () -> Unit) {
                 )
                 IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "סגור") }
             }
-            when {
-                !vm.syncAvailable -> ServerSetup(vm, editing = true)
-                !vm.account.signedIn -> {
-                    SignInForm(vm, firstRun, onClose)
-                    ServerSetup(vm, editing = false)
-                }
-                else -> SignedIn(vm)
-            }
             vm.accountMessage?.let { m ->
                 Card(
                     Modifier.fillMaxWidth(),
@@ -100,6 +96,15 @@ fun AccountScreen(vm: TodoViewModel, firstRun: Boolean, onClose: () -> Unit) {
                     ),
                 ) { Text(m.text, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium) }
             }
+            when {
+                !vm.syncAvailable -> ServerSetup(vm, editing = true)
+                !vm.account.signedIn -> {
+                    SignInForm(vm, firstRun, onClose)
+                    ServerSetup(vm, editing = false)
+                }
+                else -> SignedIn(vm)
+            }
+            BackupCard(vm)
         }
     }
 }
@@ -265,6 +270,112 @@ private fun SignInForm(vm: TodoViewModel, firstRun: Boolean, onClose: () -> Unit
     }
     if (firstRun) {
         TextButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("אחר כך, המשך בלי חשבון") }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Backup to a file (no server, no account)
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun BackupCard(vm: TodoViewModel) {
+    var askNewPassword by remember { mutableStateOf(false) }
+    var pendingPassword by remember { mutableStateOf<String?>(null) }
+    var fileToOpen by remember { mutableStateOf<Uri?>(null) }
+
+    val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val password = pendingPassword
+        pendingPassword = null
+        if (uri != null && password != null) vm.exportBackup(uri, password)
+    }
+    val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) fileToOpen = uri
+    }
+
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("גיבוי לקובץ", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "שומר את כל המידע בקובץ מוצפן אחד שאפשר לשמור בכל מקום (דרייב, מייל, כרטיס זיכרון). עובד בלי חשבון ובלי שרת. " +
+                    "לשחזור צריך את סיסמת הגיבוי.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { askNewPassword = true }, enabled = !vm.backupBusy) { Text("שמור גיבוי") }
+                OutlinedButton(onClick = { openLauncher.launch(arrayOf("*/*")) }, enabled = !vm.backupBusy) { Text("שחזר מקובץ") }
+            }
+            if (vm.backupBusy) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text("מצפין…", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+
+    if (askNewPassword) {
+        var pw by remember { mutableStateOf("") }
+        var again by remember { mutableStateOf("") }
+        val problem = if (pw.isNotEmpty()) PasswordRules.problem(pw, "") else null
+        AlertDialog(
+            onDismissRequest = { askNewPassword = false },
+            title = { Text("סיסמה לגיבוי") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "הסיסמה הזאת נפרדת מסיסמת החשבון ואי אפשר לשחזר אותה. בלעדיה הקובץ לא ייפתח לעולם.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = pw, onValueChange = { pw = it }, label = { Text("סיסמה") }, singleLine = true,
+                        isError = problem != null, supportingText = problem?.let { p -> ({ Text(p) }) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Password),
+                    )
+                    OutlinedTextField(
+                        value = again, onValueChange = { again = it }, label = { Text("אימות") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Password),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = pw.isNotEmpty() && problem == null && pw == again,
+                    onClick = {
+                        pendingPassword = pw
+                        askNewPassword = false
+                        saveLauncher.launch("cockpit-backup-${LocalDate.now()}.ckbak")
+                    },
+                ) { Text("המשך") }
+            },
+            dismissButton = { TextButton(onClick = { askNewPassword = false }) { Text("ביטול") } },
+        )
+    }
+
+    fileToOpen?.let { uri ->
+        var pw by remember(uri) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { fileToOpen = null },
+            title = { Text("שחזור מגיבוי") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "הגיבוי יתמזג עם המידע שבטלפון. עריכות חדשות יותר נשארות, ומה שמחקת אחרי הגיבוי נשאר מחוק.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = pw, onValueChange = { pw = it }, label = { Text("סיסמת הגיבוי") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Password),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = pw.isNotEmpty(), onClick = { vm.importBackup(uri, pw); fileToOpen = null }) { Text("שחזר") }
+            },
+            dismissButton = { TextButton(onClick = { fileToOpen = null }) { Text("ביטול") } },
+        )
     }
 }
 

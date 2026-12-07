@@ -75,6 +75,28 @@ object Crypto {
         }
     }
 
+    // ---- backup file: the same envelope, keyed by a password that belongs to the file ----------------
+
+    /** Password (any text) + random salt -> 32-byte key for [encryptWithKey] / [decryptWithKey]. */
+    fun keyFromPassword(password: String, salt: ByteArray, iterations: Int): ByteArray =
+        pbkdf2Sha256(Normalizer.normalize(password, Normalizer.Form.NFKC).toByteArray(Charsets.UTF_8), salt, iterations)
+
+    fun randomBytes(n: Int): ByteArray = ByteArray(n).also { rng.nextBytes(it) }
+
+    /** JSON text -> gzip -> AES-GCM. [aad] is authenticated but not stored (the caller rebuilds it). */
+    fun encryptWithKey(key: ByteArray, json: String, aad: String): ByteArray =
+        seal(key, gzip(json.toByteArray(Charsets.UTF_8)), aad)
+
+    /** Null when the key is wrong or the bytes were damaged / changed. */
+    fun decryptWithKey(key: ByteArray, sealed: ByteArray, aad: String): String? {
+        val plain = open(key, sealed, aad) ?: return null
+        return try {
+            String(gunzip(plain), Charsets.UTF_8)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     // ---- building blocks -----------------------------------------------------------------------
 
     /** Own PBKDF2 loop (single 32-byte block) so the result never depends on a platform provider's quirks. */

@@ -1,6 +1,7 @@
 package com.todol.app
 
 import android.app.Application
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -17,6 +18,7 @@ import com.todol.app.data.TaskRepository
 import com.todol.app.data.VaultEntry
 import com.todol.app.data.VaultRepository
 import com.todol.app.sync.AccountStore
+import com.todol.app.sync.BackupFile
 import com.todol.app.sync.HttpTransport
 import com.todol.app.sync.Outcome
 import com.todol.app.sync.SyncConfig
@@ -436,6 +438,73 @@ class TodoViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             accountBusy = false
+        }
+    }
+
+    // ---------- Encrypted backup file (works without the server) ----------
+
+    var backupBusy by mutableStateOf(false)
+        private set
+
+    /** Writes everything, encrypted with [password], to the file the user picked. */
+    fun exportBackup(uri: Uri, password: String) {
+        if (backupBusy) return
+        backupBusy = true
+        accountMessage = null
+        val doc = snapshot()
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                try {
+                    val bytes = BackupFile.encode(doc, password)
+                    val stream = ctx.contentResolver.openOutputStream(uri, "wt") ?: return@withContext false
+                    stream.use { it.write(bytes) }
+                    true
+                } catch (e: Exception) {
+                    false
+                }
+            }
+            accountMessage = if (saved) {
+                AccountMessage("הגיבוי נשמר. שמור את סיסמת הגיבוי: בלעדיה אי אפשר לפתוח את הקובץ.", error = false)
+            } else {
+                AccountMessage("לא הצלחתי לשמור את הקובץ.", error = true)
+            }
+            backupBusy = false
+        }
+    }
+
+    /** Opens a backup file and merges it into what is on the phone (newer edits win, deletions are kept). */
+    fun importBackup(uri: Uri, password: String) {
+        if (backupBusy) return
+        backupBusy = true
+        accountMessage = null
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    val bytes = ctx.contentResolver.openInputStream(uri)?.use { BackupFile.readCapped(it) }
+                    if (bytes == null) null else BackupFile.decode(bytes, password)
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            when (result) {
+                is BackupFile.Result.Ok -> {
+                    netLock.withLock { applyDoc(result.doc) }
+                    markDirty()
+                    accountMessage = AccountMessage(
+                        "הגיבוי שוחזר ואוחד עם המידע שבטלפון (בגיבוי: ${result.doc.tasks.size} משימות, ${result.doc.vault.size} פריטי מידע).",
+                        error = false,
+                    )
+                }
+                BackupFile.Result.WrongPasswordOrDamaged ->
+                    accountMessage = AccountMessage("סיסמה שגויה, או שהקובץ פגום.", error = true)
+                BackupFile.Result.NotBackup ->
+                    accountMessage = AccountMessage("זה לא קובץ גיבוי של Cockpit.", error = true)
+                BackupFile.Result.TooNew ->
+                    accountMessage = AccountMessage("הגיבוי נשמר בגרסה חדשה יותר של האפליקציה. עדכן את האפליקציה.", error = true)
+                null ->
+                    accountMessage = AccountMessage("לא הצלחתי לקרוא את הקובץ.", error = true)
+            }
+            backupBusy = false
         }
     }
 
