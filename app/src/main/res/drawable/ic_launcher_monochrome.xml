@@ -1,0 +1,19 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Arms (between the body and the rotors) -->
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:pathData="M61.8,61.8 L66.2,66.2 M46.2,61.8 L41.8,66.2 M61.8,46.2 L66.2,41.8 M46.2,46.2 L41.8,41.8" />
+    <!-- Rotors -->
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="2.5"
+        android:pathData="M29,36.5 a7.5,7.5 0 1,1 15,0 a7.5,7.5 0 1,1 -15,0 M64,36.5 a7.5,7.5 0 1,1 15,0 a7.5,7.5 0 1,1 -15,0 M29,71.5 a7.5,7.5 0 1,1 15,0 a7.5,7.5 0 1,1 -15,0 M64,71.5 a7.5,7.5 0 1,1 15,0 a7.5,7.5 0 1,1 -15,0" />
+    <!-- Body ring and check mark -->
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="3"
+        android:pathData="M43.5,54 a10.5,10.5 0 1,1 21,0 a10.5,10.5 0 1,1 -21,0" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="3.6"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M49,54.5 L52.8,58.3 L59.5,50.2" />
+    <!-- Front light -->
+    <path android:fillColor="#FFFFFF" android:pathData="M51.8,41 a2.2,2.2 0 1,1 4.4,0 a2.2,2.2 0 1,1 -4.4,0" />
+</vector>

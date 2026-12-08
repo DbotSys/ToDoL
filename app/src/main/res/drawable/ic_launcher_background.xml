@@ -1,0 +1,8 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#1E1B4B" android:pathData="M0,0 L108,0 L108,108 L0,108 Z" />
+    <!-- soft glow behind the drone -->
+    <path android:fillColor="#25216A" android:pathData="M8,54 a46,46 0 1,1 92,0 a46,46 0 1,1 -92,0" />
+    <path android:fillColor="#2E2A82" android:pathData="M20,54 a34,34 0 1,1 68,0 a34,34 0 1,1 -68,0" />
+</vector>
